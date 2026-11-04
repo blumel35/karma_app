@@ -22,6 +22,7 @@ import streamlit as st
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.auth import oturum_kontrol
+from core.guncellik import bayat_ayir
 from core.danisman_ortak import (
     portfoyleri_cek, render_pano_icerik, render_topbar, hide_sidebar_css,
     ILAN_PORTAL_DEGERLERI,
@@ -37,7 +38,31 @@ st.caption("Portallarda (sahibinden vb.) yayınlanan, tüm ofisin aktif resmi il
 zeta_ilan_havuzu = [
     v for v in portfoyleri_cek()
     if str(v.get("kaynak") or "").strip().lower() in ILAN_PORTAL_DEGERLERI
+    # DÜZELTME (04.11.2026): pasife alınmış (aktif=False) kayıt "aktif resmi
+    # ilanlar" sayfasında hiç görünmemeli. aktif boş (None) ise dokunulmaz.
+    and v.get("aktif") is not False
 ]
+
+# DÜZELTME (04.11.2026, Meltem: "livin ilanı çok uzun süre önce kaldırıldı
+# ama hala güncel listemizde"): revy_sync.py export'ta GÖRDÜĞÜ her ilanın
+# guncelleme_tarihi'ni her koşuda tazeler; yayından kalkanın tarihi donar,
+# ama pasifleştirme henüz üretime açık olmadığından (PASIFLESTIRME_URETIME_
+# HAZIR=False) kayıt aktif=True kalır. Aynı kaynağın (zeta1/zeta2) en yeni
+# senkronundan 48 saatten fazla geride kalanlar listeden ayrılır — Radarım'daki
+# "bayat" kuralıyla aynı (core/guncellik.py). Silinmez, isteyen görebilir.
+zeta_ilan_havuzu, _bayat_zeta = bayat_ayir(
+    zeta_ilan_havuzu, lambda v: str(v.get("kaynak") or "").strip().lower()
+)
+if _bayat_zeta:
+    _bc1, _bc2 = st.columns([3, 2])
+    with _bc1:
+        st.caption(
+            f"🧹 {len(_bayat_zeta)} ilan, son 2+ gündür Revy export'unda "
+            "görünmediği (yayından kalkmış olabileceği) için gizlendi."
+        )
+    with _bc2:
+        if st.toggle("Bunları da göster", key="zeta_ilan_bayat_goster"):
+            zeta_ilan_havuzu = zeta_ilan_havuzu + _bayat_zeta
 
 # YENİ (13.08.2026): Bu sayfaya özel ek filtreler — render_pano_icerik'in
 # paylaşılan İşlem Tipi/Zaman Aralığı filtresine EK olarak, sadece bu
