@@ -314,4 +314,13 @@ def pazar_ilanlarini_cek(marka, ilceler):
         if len(satirlar) < sayfa_boyutu:
             break
         baslangic += sayfa_boyutu
-    return tum_kayitlar
+
+    # DÜZELTME (04.11.2026, Meltem: "livin ilanı çok uzun süre önce
+    # kaldırıldı ama hala güncel listemizde"): senkron işi pasifleştirmeyi
+    # kaçırırsa (bkz. core/izmir_pazar_sync.py notu) bile, tarama her koşuda
+    # gördüğü ilanın guncelleme_tarihi'ni tazeler; yayından kalkanın tarihi
+    # donar. Aynı ilçenin en yeni güncellemesinden 48 saatten fazla geride
+    # kalan kayıtlar listeden çıkarılır (Radarım'daki "bayat" kuralıyla aynı).
+    from core.guncellik import bayat_ayir
+    guncel, _bayat = bayat_ayir(tum_kayitlar, lambda k: (k.get("ilce") or "").strip())
+    return guncel

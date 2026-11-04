@@ -203,33 +203,73 @@ def merkezi_tabloya_yaz(birlesik: dict, hedef_ilceler: list, progress_cb=None, s
     # kayıtlara dokunulmaz.
     pasif_yapilan = 0
     pasiflestirme_hatasi = False
+
+    # DÜZELTME (04.11.2026, Meltem: "livin ilanı çok uzun süre önce
+    # kaldırıldı ama hala güncel listemizde") — pasifleştirme adımında 3 hata:
+    #  1) Mevcut aktif kayıtları okuyan sorgu SAYFALAMASIZDI: PostgREST tek
+    #     sorguda en fazla 1000 satır döndürür (sıralamasız). Bir ilçede tüm
+    #     markalarla birlikte 1000'den fazla aktif kayıt varsa fazlası hiç
+    #     karşılaştırılmıyor, yayından kalkanlar aktif=True kalıyordu.
+    #  2) Güncelleme `.in_("ilan_linki", 500 URL)` ile yapılıyordu: 500 uzun
+    #     URL, sorgu adresini sunucunun kabul ettiği uzunluğun çok üstüne
+    #     çıkarır; istek reddedilince tüm adım (sonraki ilçeler dahil) sessizce
+    #     iptal oluyordu. Artık küçük parçalarla (40) güncelleniyor.
+    #  3) Tek bir ilçedeki hata, kalan ilçelerin hiç işlenmemesine yol
+    #     açıyordu. Artık her ilçe kendi try/except'inde.
+    # Ek emniyet: bu koşuda bir ilçeden HİÇ kayıt dönmediyse (tarama o ilçede
+    # başarısız olmuş olabilir) o ilçe pasifleştirilmez.
+    def _norm(x):
+        return (str(x or "").strip()
+                .replace("İ", "i").replace("I", "ı").lower())
+
+    taranan_ilceler = {_norm(k.get("ilce")) for k in kayitlar if k.get("aktif")}
+    ilce_korumasi_gecerli = any(_norm(i) in taranan_ilceler for i in (hedef_ilceler or []))
+
     if hedef_ilceler:
-        try:
-            from datetime import date
-            bugun = date.today().strftime("%Y-%m-%d")
-            for ilce_ad in hedef_ilceler:
-                mevcut = supa.table("izmir_pazar_ilanlar") \
-                    .select("ilan_linki").eq("ilce", ilce_ad).eq("aktif", True).execute()
-                eski = sorted({r["ilan_linki"] for r in (mevcut.data or [])} - taranan_urller)
-                for i in range(0, len(eski), 500):
-                    parca = eski[i:i + 500]
+        from datetime import date
+        bugun = date.today().strftime("%Y-%m-%d")
+        for ilce_ad in hedef_ilceler:
+            if ilce_korumasi_gecerli and _norm(ilce_ad) not in taranan_ilceler:
+                if progress_cb:
+                    progress_cb(f"ℹ️ {ilce_ad}: bu koşuda hiç kayıt dönmedi, pasifleştirme atlandı.")
+                continue
+            try:
+                mevcut_linkler = set()
+                bas = 0
+                while True:
+                    mevcut = (
+                        supa.table("izmir_pazar_ilanlar")
+                        .select("ilan_linki")
+                        .eq("ilce", ilce_ad).eq("aktif", True)
+                        .order("id")
+                        .range(bas, bas + 999)
+                        .execute()
+                    )
+                    satirlar = mevcut.data or []
+                    mevcut_linkler.update(r["ilan_linki"] for r in satirlar)
+                    if len(satirlar) < 1000:
+                        break
+                    bas += 1000
+                eski = sorted(mevcut_linkler - taranan_urller)
+                for i in range(0, len(eski), 40):
+                    parca = eski[i:i + 40]
                     supa.table("izmir_pazar_ilanlar").update({
                         "aktif": False,
                         "yayindan_kalkis_tarihi": bugun,
                     }).in_("ilan_linki", parca).execute()
                 pasif_yapilan += len(eski)
-        except Exception as e:
-            import logging, uuid
-            _takip_kodu = str(uuid.uuid4())[:8]
-            logging.getLogger(__name__).exception(
-                "Pasifleştirme hatası (takip kodu: %s): %s", _takip_kodu, e,
-            )
-            pasiflestirme_hatasi = True
-            if progress_cb:
-                progress_cb(
-                    f"⚠️ Pasifleştirme adımı başarısız oldu (yeni/güncellenen "
-                    f"kayıtların yazılması ETKİLENMEDİ). Takip kodu: {_takip_kodu}"
+            except Exception as e:
+                import logging, uuid
+                _takip_kodu = str(uuid.uuid4())[:8]
+                logging.getLogger(__name__).exception(
+                    "Pasifleştirme hatası (%s, takip kodu: %s): %s", ilce_ad, _takip_kodu, e,
                 )
+                pasiflestirme_hatasi = True
+                if progress_cb:
+                    progress_cb(
+                        f"⚠️ {ilce_ad}: pasifleştirme adımı başarısız oldu (yeni/güncellenen "
+                        f"kayıtların yazılması ETKİLENMEDİ). Takip kodu: {_takip_kodu}"
+                    )
 
     if progress_cb:
         if yazma_hatasi_sayisi == 0:
