@@ -232,6 +232,13 @@ def _kart_html(v, kayit_tipi, favori_destekli=False, favorili_mi=False):
     # yerine yeni, ayrı _tarih_saat_kisalt kullanılıyor (yukarıdaki
     # fonksiyon tanımına bakınız — paylaşılan rapor kodu değiştirilmedi).
     tarih = _esc(_tarih_saat_kisalt(v.get("kayit_tarihi", "")))
+    # 04.11.2026: aynı talep art arda gönderilmişse (core/mukerrer.py) tek kartta, '×N' rozetiyle.
+    try:
+        _adet = int(v.get("mukerrer_adet") or 1)
+    except (TypeError, ValueError):
+        _adet = 1
+    if _adet > 1:
+        tarih += f' · <b title="Aynı talep {_adet} kez gönderildi">×{_adet} gönderim</b>'
     mulk = _esc(v.get("mulk_tipi") or "Belirsiz")
     oda = _esc(v.get("oda_sayisi_m2") or "-")
     ozet = _esc(v.get("ozet") or v.get("ozel_kriterler") or v.get("ozellikler") or "")

@@ -382,6 +382,15 @@ def _alici_talepleri(kesim, simdi, danisman_adlari=None):
     else:
         satirlar = _ada_gore("alici_talepleri", "talep_eden_danisan", danisman_adlari,
                              {"kategori": "alici_talebi", "parse_status": "parsed"})
+    # 04.11.2026: aynı gönderenin 14 gün içindeki aynı talepleri tek kayıtta birleşir (core/mukerrer.py);
+    # ilçesi mahalle sözlüğüyle çelişenler önce düzeltilir ki ilçe anahtarı doğru olsun.
+    try:
+        from core.ilce_dogrula import kayitlari_duzelt
+        from core.mukerrer import mukerrer_birlestir
+        kayitlari_duzelt(satirlar)
+        satirlar = mukerrer_birlestir(satirlar)
+    except Exception:       # noqa: BLE001
+        pass
     sonuc = []
     for v in satirlar:
         # 09.10.2026 (Meltem): alıcı talebi / paylaşım bölge havuzunda MAİL
@@ -396,7 +405,8 @@ def _alici_talepleri(kesim, simdi, danisman_adlari=None):
             "id": f"talep:{v.get('id')}", "tur": "talep",
             "baslik": v.get("ozet") or "Alıcı talebi",
             "alt": " · ".join(x for x in [v.get("bolge_mahalle") or "", v.get("oda_sayisi_m2") or "",
-                                          ("bütçe " + para(v.get("max_butce"))) if para(v.get("max_butce")) else ""] if x),
+                                          ("bütçe " + para(v.get("max_butce"))) if para(v.get("max_butce")) else "",
+                                          (f"{v.get('mukerrer_adet')} kez gönderildi" if (v.get("mukerrer_adet") or 1) > 1 else "")] if x),
             "zaman": t, "yeni": (simdi - t) <= timedelta(hours=24), "sahip": sahip, "kaynak": _kaynak_etiketi(v),
             "fiyat": para(v.get("max_butce")), "mahalle": v.get("bolge_mahalle") or "",
             "ilce": v.get("ilce") or "", "ilceler": _ilceler_of(v), "link": "",

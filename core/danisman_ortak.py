@@ -166,16 +166,26 @@ def kayit_tarihi_dt(kayit_tarihi_str):
 
 
 def _ilce_celiskisi_duzelt(tablo, satirlar):
-    """04.11.2026 (Meltem: "Dedebaşı-Nergis (Karşıyaka) Bornova başlığında çıkıyor"): mail okuyucunun metinde
-    hiç geçmeyen, tahmin ettiği ilçe mahalle sözlüğüyle çelişiyorsa bellekte düzeltilir (veritabanına
-    yazılmaz). Bkz. core/ilce_dogrula.py. Hata olursa satırlar olduğu gibi kalır."""
+    """Ekrana gelen kayıtları iyileştirir (veritabanına YAZMAZ), düzeltilmiş listeyi döner:
+    1) 04.11.2026 (Meltem: "Dedebaşı-Nergis (Karşıyaka) Bornova başlığında çıkıyor"): mail okuyucunun metinde
+       hiç geçmeyen, tahmin ettiği ilçe mahalle sözlüğüyle çelişiyorsa düzeltilir (core/ilce_dogrula.py).
+    2) 04.11.2026 (Meltem: "aynı talep 3 defa gelmiş"): aynı gönderenin 14 gün içindeki aynı talepleri tek
+       kartta birleştirilir, kartta '×N' görünür (core/mukerrer.py).
+    Hata olursa satırlar olduğu gibi döner."""
     if tablo not in ("alici_talepleri", "portfoyler"):
-        return
+        return satirlar
     try:
         from core.ilce_dogrula import kayitlari_duzelt
         kayitlari_duzelt(satirlar)
     except Exception:       # noqa: BLE001
         pass
+    if tablo == "alici_talepleri":
+        try:
+            from core.mukerrer import mukerrer_birlestir
+            return mukerrer_birlestir(satirlar)
+        except Exception:       # noqa: BLE001
+            pass
+    return satirlar
 
 
 def _tum_sayfalari_cek(tablo, secim, filtreler=None):
@@ -200,8 +210,7 @@ def _tum_sayfalari_cek(tablo, secim, filtreler=None):
             break
         baslangic += sayfa_boyutu
     _perf_logla("tum_sayfalari_cek:" + tablo, _t0, len(tum_kayitlar))
-    _ilce_celiskisi_duzelt(tablo, tum_kayitlar)
-    return tum_kayitlar
+    return _ilce_celiskisi_duzelt(tablo, tum_kayitlar)
 
 
 def _perf_logla(etiket, t0, satir_sayisi=None):
@@ -241,8 +250,7 @@ def _kendi_kayitlarini_cek(tablo, danisman_adlari, filtreler=None):
             break
         baslangic += sayfa
     _perf_logla("kendi_kayitlari:" + tablo, _t0, len(tum))
-    _ilce_celiskisi_duzelt(tablo, tum)
-    return tum
+    return _ilce_celiskisi_duzelt(tablo, tum)
 
 
 @st.cache_data(ttl=15, show_spinner="Taleplerin yükleniyor...")
