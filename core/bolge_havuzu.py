@@ -311,6 +311,12 @@ def _pazar_ilanlari(marka, tur, varsayilan_baslik, kaynak_etiketi, kesim, simdi,
         in_alani=("ilce", list(ilceler)) if ilceler is not None else None,
         tarih_alani="ilk_gorulme_tarihi", kesim_iso=kesim.isoformat(),
     )
+    # 04.11.2026: yayından kalkıp pasifleştirilemeyen ilanlar (tarama her
+    # koşuda gördüğünün guncelleme_tarihi'ni tazeler, kalkanınki donar) —
+    # ilçenin en yeni güncellemesinden 48 saatten fazla geride kalanlar
+    # çıkarılır (core/guncellik.py; Zeta'daki "bayat" kuralıyla aynı).
+    from core.guncellik import bayat_ayir
+    satirlar, _ = bayat_ayir(satirlar, lambda k: (k.get("ilce") or "").strip())
     sonuc = []
     for v in satirlar:
         t = _zaman(v.get("ilk_gorulme_tarihi"))

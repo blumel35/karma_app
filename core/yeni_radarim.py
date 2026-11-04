@@ -93,23 +93,45 @@ def _pazar_stok():
     kesim = simdi - timedelta(days=3650)
     gorevler = [(tur, ilce) for tur in ("startkey", "fsbo") for ilce in IZMIR_ILCELERI]
 
-    def _oku(g):
+    # DÜZELTME (04.11.2026, Meltem: "FSBO ilanı (Bornova) okunamadı ...
+    # ConnectionTerminated error_code:1"): 60 sorgu tek Supabase bağlantısı
+    # (HTTP/2) üzerinden akıyor; sunucu bir bağlantıda belli sayıda istekten
+    # sonra bağlantıyı kapatıyor (GOAWAY) ve o anda yoldaki istekler bu
+    # hatayla düşüyordu. Hata geçici ve yeniden denemede yeni bağlantı
+    # açıldığı için çözülüyor → her sorgu 3 kez denenir; yine de düşenler
+    # paralellik bittikten sonra tek tek bir kez daha denenir.
+    import time
+
+    def _oku_bir(g):
         tur, ilce = g
-        try:
-            return g, (bh._startkey if tur == "startkey" else bh._fsbo)(kesim, simdi, [ilce]), ""
-        except Exception as e:      # noqa: BLE001
-            return g, [], str(e)
+        return (bh._startkey if tur == "startkey" else bh._fsbo)(kesim, simdi, [ilce])
+
+    def _oku(g, deneme=3):
+        son_hata = ""
+        for i in range(deneme):
+            try:
+                return g, _oku_bir(g), ""
+            except Exception as e:      # noqa: BLE001
+                son_hata = str(e)
+                time.sleep(0.5 * (i + 1))
+        return g, [], son_hata
 
     sonuc, hatalar, sinir = {"startkey": [], "fsbo": []}, {}, []
     etiket = {"startkey": "Startkey ilanı", "fsbo": "FSBO ilanı"}
     with ThreadPoolExecutor(max_workers=6) as ex:
-        for (tur, ilce), kayitlar, hata in ex.map(_oku, gorevler):
-            if hata:
-                hatalar[f"{etiket[tur]} ({ilce})"] = hata
-                continue
-            if len(kayitlar) >= bh.MAX_SATIR:
-                sinir.append(f"{etiket[tur]}: {ilce}")
-            sonuc[tur].extend(es._portfoy_kaydi(k, etiket[tur]) for k in kayitlar)
+        ilk_sonuclar = list(ex.map(_oku, gorevler))
+    sonuclar = []
+    for g, kayitlar, hata in ilk_sonuclar:
+        if hata:
+            g, kayitlar, hata = _oku(g, deneme=2)      # tek tek, paralellik bittikten sonra
+        sonuclar.append((g, kayitlar, hata))
+    for (tur, ilce), kayitlar, hata in sonuclar:
+        if hata:
+            hatalar[f"{etiket[tur]} ({ilce})"] = hata
+            continue
+        if len(kayitlar) >= bh.MAX_SATIR:
+            sinir.append(f"{etiket[tur]}: {ilce}")
+        sonuc[tur].extend(es._portfoy_kaydi(k, etiket[tur]) for k in kayitlar)
     return sonuc, hatalar, sinir
 
 
@@ -117,6 +139,9 @@ def _veri():
     """es.veri_yukle() ile aynı biçim: (veri, hatalar, bilgi) — Startkey/FSBO sınırsız."""
     veri, hatalar, bilgi = _veri_temel()
     pazar, h2, sinir = _pazar_stok()
+    if h2:
+        # Hatalı sonuç 15 dk önbellekte kalmasın: bir sonraki yüklemede yeniden denensin.
+        _pazar_stok.clear()
     veri = dict(veri)
     veri["startkey"], veri["fsbo"] = pazar["startkey"], pazar["fsbo"]
     bilgi = dict(bilgi)
