@@ -97,3 +97,24 @@ def duzelt(ilce, ilceler, bolge_mahalle, metin=""):
         return ilce, list(ilceler or []), False
     yeni_ilce = ilce if ilce in destekli else yeni[0]
     return yeni_ilce, yeni, True
+
+
+def kayitlari_duzelt(satirlar):
+    """alici_talepleri / portfoyler satırlarını (Supabase'ten gelen sözlükler) YERİNDE düzeltir:
+    ilce ve ilceler alanları mahalle sözlüğüyle çelişen tahmini ilçeden arındırılır. Hata olursa
+    satıra dokunmaz. Düzeltilen satırların sayısını döner."""
+    sayac = 0
+    for v in satirlar or []:
+        try:
+            bm = v.get("bolge_mahalle")
+            if not bm:
+                continue
+            ilceler = v.get("ilceler") if isinstance(v.get("ilceler"), list) else []
+            metin = " ".join(str(v.get(a) or "") for a in ("ozet", "mail_konusu", "mail_icerigi", "ozel_kriterler"))
+            yeni_ilce, yeni_ilceler, degisti = duzelt(v.get("ilce") or "", ilceler, bm, metin)
+            if degisti:
+                v["ilce"], v["ilceler"] = yeni_ilce, list(yeni_ilceler)
+                sayac += 1
+        except Exception:       # noqa: BLE001
+            continue
+    return sayac

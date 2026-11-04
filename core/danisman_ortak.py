@@ -165,6 +165,19 @@ def kayit_tarihi_dt(kayit_tarihi_str):
         return None
 
 
+def _ilce_celiskisi_duzelt(tablo, satirlar):
+    """04.11.2026 (Meltem: "Dedebaşı-Nergis (Karşıyaka) Bornova başlığında çıkıyor"): mail okuyucunun metinde
+    hiç geçmeyen, tahmin ettiği ilçe mahalle sözlüğüyle çelişiyorsa bellekte düzeltilir (veritabanına
+    yazılmaz). Bkz. core/ilce_dogrula.py. Hata olursa satırlar olduğu gibi kalır."""
+    if tablo not in ("alici_talepleri", "portfoyler"):
+        return
+    try:
+        from core.ilce_dogrula import kayitlari_duzelt
+        kayitlari_duzelt(satirlar)
+    except Exception:       # noqa: BLE001
+        pass
+
+
 def _tum_sayfalari_cek(tablo, secim, filtreler=None):
     """PostgREST tek sorguda en fazla 1000 satır döndürür — sayfa sayfa
     (range ile) tüm kayıtlara ulaşılır. (core/mail_job.py'deki desenle aynı.)"""
@@ -187,6 +200,7 @@ def _tum_sayfalari_cek(tablo, secim, filtreler=None):
             break
         baslangic += sayfa_boyutu
     _perf_logla("tum_sayfalari_cek:" + tablo, _t0, len(tum_kayitlar))
+    _ilce_celiskisi_duzelt(tablo, tum_kayitlar)
     return tum_kayitlar
 
 
@@ -227,6 +241,7 @@ def _kendi_kayitlarini_cek(tablo, danisman_adlari, filtreler=None):
             break
         baslangic += sayfa
     _perf_logla("kendi_kayitlari:" + tablo, _t0, len(tum))
+    _ilce_celiskisi_duzelt(tablo, tum)
     return tum
 
 
