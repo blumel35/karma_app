@@ -22,8 +22,9 @@ Bölge kapsamı, mevcut Radarım ile aynı karar (12.10.2026): Uzmanlık Bölgel
 + kendi kayıtlarının bulunduğu ilçeler.
 
 "Benzer Startkey portföyü" (bu sayfada tanımlı, motorun yardımcılarıyla): aynı ilçe,
-aynı işlem ve mülk tipi, fiyat ±%30 içinde, oda sayısı en fazla 1 fark. Fiyatı okunamayan
-ilan "benzer" sayılmaz (iddiayı sağlam tutmak için).
+aynı mahalle, aynı işlem ve mülk tipi, fiyat ±%15 içinde, oda sayısı TAM AYNI (1+1 ↔ 1+1;
+04.11.2026'da sıkılaştırıldı). Fiyatı okunamayan ilan "benzer" sayılmaz (iddiayı sağlam tutmak için).
+Portföyün mahallesi kayıtlı değilse mahalle şartı aranmaz; ilanın mahallesi bilinmiyorsa benzer sayılmaz.
 """
 import html as _html
 import re
@@ -41,6 +42,7 @@ from core.bolge_secici import bolgelerini_cek
 from core.danisman_ortak import su_anki_danisman, su_anki_danisman_varyantlari, IZMIR_ILCELERI
 from core.match_engine import (
     _mulk_normalize, _islem_normalize, _belirsiz_mi, _sayi_ayikla, _oda_secenekleri_cikar,
+    butce_fiyat_skoru,
 )
 
 # "Portföy paylaşımı" = ofis içinde ELLE girilen (kapalı) portföyler — Zeta Paylaşımları sayfasıyla aynı kural
@@ -55,7 +57,7 @@ YONETICILER = {"meltem bulu"}
 MAX_BOLGE = 5
 BOLGE_TABLOLARI = ("uzmanlik_bolgeleri", "fsbo_bolgeleri", "startkey_ilan_bolgeleri")
 TUM = "Tüm uzmanlık bölgelerim"
-BENZER_FIYAT_ORAN = 0.30
+BENZER_FIYAT_ORAN = 0.15      # 04.11.2026: ±%30 → ±%15 (Meltem: benzer listesi kalabalık)
 GRUP_SAYFA = 15
 
 
@@ -356,7 +358,39 @@ def _benzer_mi(p, s):
     if not fp or not fs or abs(fs - fp) > fp * BENZER_FIYAT_ORAN:
         return False
     op, os_ = _oda_secenekleri_cikar(p.get("oda_sayisi_m2")), _oda_secenekleri_cikar(s.get("oda_sayisi_m2"))
-    if op and os_ and min(abs(x - y) for x in op for y in os_) > 1:
+    if op and os_ and not (set(op) & set(os_)):      # oda sayısı tam aynı olmalı (1+1 portföye 2+1 ilan benzer değil)
+        return False
+    return True
+
+
+def _mahalle_anahtar(m):
+    """'Yıldız Mah.' / 'YILDIZ MAHALLESİ' / 'yıldız' → 'yıldız'."""
+    t = bh.tr_kucuk(str(m or "")).replace(".", " ")
+    t = re.sub(r"\b(mahallesi|mahalle|mah)\b", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _ayni_mahalle(p, s):
+    """p, s: _portfoy_kaydi çıktıları. Portföyün mahallesi yoksa şart aranmaz; ilanınki yoksa benzer sayılmaz."""
+    mp = _mahalle_anahtar((p.get("ham") or {}).get("mahalle"))
+    if not mp:
+        return True
+    ms = _mahalle_anahtar((s.get("ham") or {}).get("mahalle"))
+    return bool(ms) and ms == mp
+
+
+def _makul_cift(c):
+    """Eşleşme çiftindeki AÇIK uyumsuzlukları eler (motor puanı değişmedi; ilçe tek başına 40 puan = "olası"
+    eşiği olduğundan oda/bütçe uyumsuz çiftler de listeye giriyordu):
+    oda sayısı iki yanda da biliniyorsa ve 2+ oda farkı varsa, ya da fiyat bütçeyi %20'den fazla aşıyorsa ele."""
+    a, b = c["kaynak"], c["aday"]
+    t, p = (a, b) if a.get("tur") == "talep" else (b, a)
+    tm, pm = t["motor"], p["motor"]
+    ot, op = _oda_secenekleri_cikar(tm.get("oda_sayisi_m2")), _oda_secenekleri_cikar(pm.get("oda_sayisi_m2"))
+    if ot and op and min(abs(x - y) for x in ot for y in op) >= 2:
+        return False
+    puan, not_ = butce_fiyat_skoru(tm, pm)
+    if puan == 0 and not_ == "bütçe aşımı yüksek":
         return False
     return True
 
@@ -435,7 +469,7 @@ def _hesapla(adlar, bolgeler, secim):
             adaylar = idx.get((s["motor"].get("ilce") or "").strip().lower())
             if not adaylar:
                 continue
-            esl = [p for p in adaylar if _benzer_mi(p["motor"], s["motor"])]
+            esl = [p for p in adaylar if _benzer_mi(p["motor"], s["motor"]) and _ayni_mahalle(p, s)]
             if esl:
                 sonuc.append((s, esl))
         return sonuc
@@ -443,13 +477,22 @@ def _hesapla(adlar, bolgeler, secim):
     benz = _benzerleri(veri["startkey"])
     benz_f = _benzerleri(veri.get("fsbo", []))
 
-    ciftler = es.portfoyden_taleplere(port_h, bolge_h, ust_n=5, min_skor=es.OLASI_ESIK)
+    ciftler = [c for c in es.portfoyden_taleplere(port_h, bolge_h, ust_n=5, min_skor=es.OLASI_ESIK) if _makul_cift(c)]
+    # "Alıcı talepleri" kutusu: yalnız portföylerimden en az birine %40+ uyan talepler (bölgedeki TÜM talepler değil).
+    gor_t, sira_t = {}, []
+    for c in ciftler:
+        kid = c["aday"]["kid"]
+        if kid not in gor_t:
+            gor_t[kid] = (c["aday"], [])
+            sira_t.append(kid)
+        gor_t[kid][1].append((c["kaynak"], c["skor"]))
+    uyan_talep = [(gor_t[k][0], sorted(gor_t[k][1], key=lambda x: -x[1])) for k in sira_t]
 
     # ── Akış B: Taleplerim → uygun portföyler (kaynağa göre) → Eşleşmeler ──
     kaynaklar_b = {"zp": veri["zeta"], "sk": veri["startkey"], "fs": veri.get("fsbo", []), "pay": paylasim}
     uygun, ciftler_b = {}, []
     for ad, adaylar in kaynaklar_b.items():
-        cf = es.talepten_portfoylere(tal_h, adaylar, ust_n=5, min_skor=es.OLASI_ESIK) if tal_h else []
+        cf = [c for c in es.talepten_portfoylere(tal_h, adaylar, ust_n=5, min_skor=es.OLASI_ESIK) if _makul_cift(c)] if tal_h else []
         ciftler_b.extend(cf)
         gor, sira = {}, []
         for c in cf:
@@ -460,7 +503,7 @@ def _hesapla(adlar, bolgeler, secim):
             gor[kid][1].append((c["kaynak"], c["skor"]))
         uygun[ad] = [(gor[k][0], sorted(gor[k][1], key=lambda x: -x[1])) for k in sira]
     return {
-        "ekip": ekip, "ilceler": ilceler, "ek": ek, "port": port, "bolge": bolge, "benz": benz, "benz_f": benz_f,
+        "ekip": ekip, "ilceler": ilceler, "ek": ek, "port": port, "bolge": bolge, "uyan_talep": uyan_talep, "benz": benz, "benz_f": benz_f,
         "ciftler": ciftler, "tal": tal, "uygun": uygun, "ciftler_b": ciftler_b,
         "kirpildi": kirpildi, "belirsiz": belirsiz,
         "hatalar": hatalar, "bayat": (bilgi or {}).get("bayat_zeta", 0), "sinir": (bilgi or {}).get("sinir", []),
@@ -687,6 +730,17 @@ def _benzer_tablo(benz):
     return kayitlar
 
 
+def _uyan_talep_tablo(uyan):
+    """Portföylerime uyan alıcı talepleri; hangi portföyüme kaç puanla uyduğu ayrıntıda."""
+    kayitlar = []
+    for t, eslesenler in uyan:
+        k = dict(t)
+        k["alt"] = ("Uyduğu portföyün: " + " · ".join(f"{p['baslik'][:36]} (%{sk})" for p, sk in eslesenler[:2])
+                    + (f" (+{len(eslesenler) - 2})" if len(eslesenler) > 2 else ""))
+        kayitlar.append(k)
+    return kayitlar
+
+
 def _uygun_tablo(uygun):
     """Taleplerime uyan portföyler; hangi talebime kaç puanla uyduğu ayrıntıda."""
     kayitlar = []
@@ -709,7 +763,7 @@ def _detay(sec, baslik, h, secim_ad, kullanici):
         if sec == "port":
             _tablo(h["port"], anahtar)
         elif sec == "bolge":
-            _tablo(h["bolge"], anahtar)
+            _tablo(_uyan_talep_tablo(h["uyan_talep"]), anahtar)
         elif sec == "benz":
             _tablo(_benzer_tablo(h["benz"]), anahtar)
         elif sec == "benzf":
@@ -1173,7 +1227,7 @@ def render_yeni_radarim():
     kume = None if secim is None else {bh.tr_kucuk(secim)}
 
     # ── Akış A ── (liste, basılan kutunun hemen altında açılır)
-    adlar_ = {"port": "Portföylerim", "bolge": "Alıcı talepleri", "benz": "Benzer Startkey portföyleri", "benzf": "Benzer FSBO ilanları", "es": "Eşleşmeler",
+    adlar_ = {"port": "Portföylerim", "bolge": "Portföyüme uyan alıcı talepleri", "benz": "Benzer Startkey portföyleri", "benzf": "Benzer FSBO ilanları", "es": "Eşleşmeler",
               "tal": "Taleplerim", "zp": "Zeta portföyleri", "sk": "Startkey portföyleri",
               "fs": "FSBO ilanları", "pay": "Portföy paylaşımları", "es_b": "Eşleşmeler (taleplerim)"}
     acik = [k for k in _acik() if k in adlar_]
@@ -1186,7 +1240,7 @@ def render_yeni_radarim():
     uygun_k = {ad: [p for p, _ in h["uygun"][ad]] for ad in ("zp", "sk", "fs", "pay")}
     # Tüm kutularda aynı ilçe sırası (Portföylerim'in yoğunluk sırası) — ilçe bazında kuşbakışı karşılaştırma.
     dags = {
-        "port": _dagilim(h["port"], kume), "bolge": _dagilim(h["bolge"], kume),
+        "port": _dagilim(h["port"], kume), "bolge": _dagilim([t for t, _ in h["uyan_talep"]], kume),
         "benz": _dagilim(benz_kayit, kume), "benzf": _dagilim(benz_f_kayit, kume),
         "es": _dagilim([c["kaynak"] for c in guclu], kume),
         "tal": _dagilim(h["tal"], kume),
@@ -1199,7 +1253,7 @@ def render_yeni_radarim():
         _kutu("port", "🏠 ", adlar_["port"], len(h["port"]), dags["port"], ilk=True, sira=sira, ad_of=ad_of)
         _altinda("port")
         st.markdown("<div class='yr-ok-asagi'>↓</div>", unsafe_allow_html=True)
-        _kutu("bolge", "", adlar_["bolge"], len(h["bolge"]), dags["bolge"], sira=sira, ad_of=ad_of)
+        _kutu("bolge", "", adlar_["bolge"], len(h["uyan_talep"]), dags["bolge"], sira=sira, ad_of=ad_of)
         _altinda("bolge")
         _kutu("benz", "", adlar_["benz"], len(benz_kayit), dags["benz"], sira=sira, ad_of=ad_of)
         _altinda("benz")
