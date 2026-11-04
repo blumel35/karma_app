@@ -335,6 +335,20 @@ def parse_mail(konu, icerik, sistem_mesaji=None, gecerli_ilceler=None,
         mahalle_indeksi = mahalle_indeksi_yukle()
 
     sonuc = normalize_ilce_sonucu(sonuc, gecerli_ilceler or [], mahalle_indeksi or {})
+
+    # 04.11.2026: AI'ın mail metninde hiç geçmeyen, tahmin ettiği ilçe mahalle sözlüğüyle çelişiyorsa düzelt
+    # (örn. "Dedebaşı, Nergis, Fikri Altay" → Bornova yerine Karşıyaka). Bkz. core/ilce_dogrula.py.
+    try:
+        from core.ilce_dogrula import duzelt
+        yeni_ilce, yeni_ilceler, degisti = duzelt(
+            sonuc.get("ilce", ""), sonuc.get("ilceler", []), sonuc.get("bolge_mahalle", ""),
+            f"{konu or ''} {icerik or ''}",
+        )
+        if degisti:
+            sonuc["ilce"], sonuc["ilceler"] = yeni_ilce, yeni_ilceler
+            sonuc["_ilce_kaynagi"] = "mahalle_sozlugu_duzeltme"
+    except Exception:       # noqa: BLE001 — düzeltme başarısızsa AI sonucu aynen kalır
+        pass
     return sonuc
 
 

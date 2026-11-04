@@ -184,6 +184,18 @@ def _ilceler_of(v):
         for i in ilceleri_ayikla(ham):
             if i not in sonuc:
                 sonuc.append(i)
+    # 04.11.2026 (Meltem: "Dedebaşı-Nergis (Karşıyaka) bazen Bornova/Buca başlığında çıkıyor"): mail okuyucunun
+    # metinde hiç geçmeyen, TAHMİN ettiği ilçe mahalle sözlüğüyle çelişiyorsa düzeltilir (core/ilce_dogrula.py).
+    bm = v.get("bolge_mahalle")
+    if bm:
+        try:
+            from core.ilce_dogrula import duzelt
+            metin = " ".join(str(v.get(a) or "") for a in ("ozet", "mail_konusu", "mail_icerigi", "ozel_kriterler"))
+            _, yeni, degisti = duzelt(sonuc[0] if sonuc else "", sonuc, bm, metin)
+            if degisti:
+                sonuc = list(yeni)
+        except Exception:       # noqa: BLE001 — düzeltme başarısızsa eski davranış
+            pass
     return sonuc
 
 
