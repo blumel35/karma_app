@@ -2244,7 +2244,8 @@ def _inject_filtre_pill_css():
 # geçirir — böylece iki farklı ekran (tüm havuz / Zeta-only) AYNI filtre +
 # A-Z + kart görselini, kod tekrarı olmadan paylaşır.
 
-def render_pano_icerik(kayitlar_havuzu, kayit_tipi, baslik, key_prefix, zaman_varsayilan="Tümü"):
+def render_pano_icerik(kayitlar_havuzu, kayit_tipi, baslik, key_prefix, zaman_varsayilan="Tümü",
+                       bolge_gorunumu=False):
     """
     kayitlar_havuzu: zaten istenen kaynağa göre süzülmüş liste (tüm havuz
                       ya da Zeta-only — çağıran belirler).
@@ -2255,6 +2256,10 @@ def render_pano_icerik(kayitlar_havuzu, kayit_tipi, baslik, key_prefix, zaman_va
     zaman_varsayilan: 'Tümü' | 'Son 24 saat' | 'Son 7 gün' — radio'nun
                        varsayılan seçili değeri (rozetten geldiyse
                        'Son 24 saat' olarak zorlanır).
+    bolge_gorunumu: True ise filtrelerin altına "Bölgeler | A-Z" görünüm
+                    seçimi eklenir (05.11.2026 — "Bölge Odaları"; varsayılan
+                    Bölgeler, A-Z eski görünüm). False (varsayılan) ise
+                    bu fonksiyon ÖNCEKİYLE BİREBİR aynı çalışır.
     """
     import streamlit.components.v1 as components
     from core.pano_export import pano_html_olustur
@@ -2407,6 +2412,14 @@ def render_pano_icerik(kayitlar_havuzu, kayit_tipi, baslik, key_prefix, zaman_va
                 "Sıralama", SIRALAMA_SECENEKLERI, key=f"dp_siralama_{key_prefix}",
             )
 
+    gorunum = "alfabetik"
+    if bolge_gorunumu:
+        _g = st.radio(
+            "Görünüm", ["Bölgeler", "A-Z"], horizontal=True,
+            key=f"dp_gorunum_{key_prefix}", label_visibility="collapsed",
+        )
+        gorunum = "bolgeler" if _g == "Bölgeler" else "alfabetik"
+
     kayitlar = islem_tipi_filtrele(kayitlar_havuzu, islem_secim)
     if zaman_secim == "Son 24 saat":
         kayitlar = son_24_saat_filtrele(kayitlar)
@@ -2428,12 +2441,21 @@ def render_pano_icerik(kayitlar_havuzu, kayit_tipi, baslik, key_prefix, zaman_va
     favori_set = {(f["kaynak_tablo"], f["kayit_id"]) for f in favori_kayitlari}
     supabase_url, supabase_anon = supabase_anon_secrets()
 
+    onceliklu = []
+    if gorunum == "bolgeler":
+        # ★ = danışmanın kendi "Uzmanlık Bölgelerim" ilçeleri (yeni alan yok)
+        try:
+            onceliklu = [r.get("ilce") for r in uzmanlik_bolgelerini_cek(su_kullanici) if r.get("ilce")]
+        except Exception:
+            onceliklu = []
+
     html_buf = pano_html_olustur(
         kayitlar, f"{baslik} (Canlı)", kayit_tipi=kayit_tipi,
         favori_destekli=True, favori_set=favori_set,
         supabase_url=supabase_url, supabase_anon_key=supabase_anon,
         mevcut_kullanici=su_kullanici,
         baslik_goster=False,
+        gorunum=gorunum, onceliklu_ilceler=onceliklu,
     )
     components.html(html_buf.getvalue().decode("utf-8"), height=1800, scrolling=True)
 
@@ -2537,4 +2559,7 @@ def render_pano_ekrani(kayit_tipi):
     render_pano_icerik(
         kayitlar, kayit_tipi, baslik, key_prefix=kayit_tipi,
         zaman_varsayilan=zaman_varsayilan,
+        # Bölge Odaları önce SADECE Talep Panosu'nda (05.11.2026); Portföy
+        # Panosu'na geçirmek için bu satırı `True` yapmak yeterli.
+        bolge_gorunumu=(kayit_tipi == "talep"),
     )

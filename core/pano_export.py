@@ -434,8 +434,15 @@ def pano_html_olustur(
     favori_destekli=False, favori_set=None,
     supabase_url=None, supabase_anon_key=None, mevcut_kullanici=None,
     baslik_goster=True,
+    gorunum="alfabetik", onceliklu_ilceler=None,
 ):
     """
+    gorunum (05.11.2026): "alfabetik" (varsayılan — bugünkü A-Z görünüm,
+    HİÇ DEĞİŞMEDİ) | "bolgeler" ("Bölge Odaları": 6 bölge kutusu, ilçe
+    satırına basınca o ilçenin kartları açılır; core/bolge_pano.py).
+    onceliklu_ilceler: bölgeler görünümünde ★ ile işaretlenip bölge içinde
+    öne alınacak ilçeler (danışmanın uzmanlık bölgeleri).
+
     kayitlar: dict listesi (Supabase satırları)
     kayit_tipi: "talep" | "portfoy"
 
@@ -488,9 +495,37 @@ def pano_html_olustur(
     favori_set = favori_set or set()
     kaynak_tablo_adi = "alici_talepleri" if kayit_tipi == "talep" else "portfoyler"
 
+    bolge_modu = (gorunum == "bolgeler")
+    bolge_css = bolge_js = bolgeler_html_hazir = ""
+    if bolge_modu:
+        from core import bolge_pano
+        from core.guncellik import zaman_coz
+        from datetime import timezone, timedelta
+        _esik = datetime.now(timezone.utc) - timedelta(hours=24)
+
+        def _yeni_mi(v):
+            t = zaman_coz(v.get("kayit_tarihi"))
+            return bool(t and t >= _esik)
+
+        _bolge_gruplari = {
+            ilce: [{
+                "islem": _islem_tipi_norm(v),
+                "yeni": _yeni_mi(v),
+                "html": _kart_html(
+                    v, kayit_tipi,
+                    favori_destekli=favori_destekli,
+                    favorili_mi=(kaynak_tablo_adi, v.get("id")) in favori_set,
+                ),
+            } for v in liste]
+            for ilce, liste in gruplar.items()
+        }
+        nav_html, bolgeler_html_hazir = bolge_pano.govde_olustur(
+            _bolge_gruplari, kayit_tipi, onceliklu_ilceler)
+        bolge_css, bolge_js = bolge_pano.CSS, bolge_pano.JS
+
     bolumler = []
     onceki_harf = None
-    for ilce in sirali_ilceler:
+    for ilce in ([] if bolge_modu else sirali_ilceler):
         harf = _harf_al(ilce)
         veri_harf = f'data-harf-ilk="{harf}"' if harf != onceki_harf else ""
         onceki_harf = harf
@@ -509,7 +544,7 @@ def pano_html_olustur(
           <div class="kart-grid">{kartlar}</div>
         </div>
         """)
-    bolumler_html = "\n".join(bolumler)
+    bolumler_html = bolgeler_html_hazir if bolge_modu else "\n".join(bolumler)
 
     tarih_str = datetime.now().strftime("%d.%m.%Y %H:%M")
     toplam = len(kayitlar)
@@ -724,14 +759,15 @@ function favoriToggle(el) {{
     nav.harfler::-webkit-scrollbar {{ display: none; }}
     nav.harfler .harf {{ flex-shrink: 0; }}
   }}
+{bolge_css}
 </style>
 </head>
 <body>
 <header>
   {"" if not baslik_goster else f'<h1>{_esc(pano_basligi)}</h1>'}
-  <div class="meta{'' if baslik_goster else ' meta-tek'}">Oluşturulma: {tarih_str} &middot; Toplam kayıt: {toplam} &middot; {len(sirali_ilceler)} ilçe</div>
+  <div class="meta{'' if baslik_goster else ' meta-tek'}">Oluşturulma: {tarih_str} &middot; Toplam kayıt: {toplam} &middot; {(str(len(sirali_ilceler)) + ' ilçe') if not bolge_modu else '6 bölge'}</div>
 </header>
-<nav class="harfler">{nav_html}</nav>
+{nav_html if bolge_modu else f'<nav class="harfler">{nav_html}</nav>'}
 <main>
 {bolumler_html}
 </main>
@@ -745,6 +781,7 @@ function panoyaKaydir(harf) {{
   window.scrollTo({{ top: hedefKonum, behavior: 'smooth' }});
 }}
 {favori_js}
+{bolge_js}
 </script>
 </body>
 </html>"""
