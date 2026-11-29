@@ -57,12 +57,19 @@ def main():
     basla = time.time()
     tamam = bulunamadi = hata = 0
     tekrar_giris = 0
-    tampon = []
+    tampon = []   # başarıyla okunanlar (tüm alanlar)
+    hatali = []   # okunamayanlar: yalnızca ilan_id + okunma + hata gönderilir.
+                  # Ayrı paket şart: PostgREST toplu upsert'te eksik sütunları NULL yazar
+                  # (fotolar NOT NULL → hata). Ayrıca yenilemede hata alan ilanın eski
+                  # fotoğraf/telefon bilgisi böylece silinmez.
 
     def yaz():
         if tampon:
             supa.table("zr_ilan_detay").upsert(list(tampon), on_conflict="ilan_id").execute()
             tampon.clear()
+        if hatali:
+            supa.table("zr_ilan_detay").upsert(list(hatali), on_conflict="ilan_id").execute()
+            hatali.clear()
 
     for n, h in enumerate(hedefler, 1):
         if (time.time() - basla) / 60 > SURE_SINIRI_DK:
@@ -71,7 +78,8 @@ def main():
         ilan_no = ilan_no_cikar(h.get("ilan_linki"))
         simdi = datetime.now(timezone.utc).isoformat()
         if not ilan_no:
-            tampon.append({"ilan_id": str(h["id"]), "okunma": simdi, "hata": "ilan no yok"})
+            bulunamadi += 1
+            hatali.append({"ilan_id": str(h["id"]), "okunma": simdi, "hata": "ilan no yok"})
             continue
         try:
             uid, d = ilan_detay_oku(session, headers, ilan_no)
@@ -85,13 +93,13 @@ def main():
             continue
         except Exception as e:  # noqa: BLE001
             hata += 1
-            tampon.append({"ilan_id": str(h["id"]), "okunma": simdi, "hata": str(e)[:300]})
+            hatali.append({"ilan_id": str(h["id"]), "okunma": simdi, "hata": str(e)[:300]})
             print(f"⚠️ #{ilan_no}: {e}", flush=True)
             bekle(2, 4)
             continue
         if not uid:
             bulunamadi += 1
-            tampon.append({"ilan_id": str(h["id"]), "okunma": simdi, "hata": "revy'de bulunamadı"})
+            hatali.append({"ilan_id": str(h["id"]), "okunma": simdi, "hata": "revy'de bulunamadı"})
         else:
             tamam += 1
             tampon.append({
@@ -101,7 +109,7 @@ def main():
                 "ozellikler": d["ozellikler"], "tarihce": d["tarihce"], "ilan_gun": d["ilan_gun"],
                 "pasif": d["pasif"], "ilan_sahipligi": d["ilan_sahipligi"],
             })
-        if len(tampon) >= 20:
+        if len(tampon) + len(hatali) >= 20:
             yaz()
         if n % 25 == 0:
             print(f"… {n}/{len(hedefler)} · okunan {tamam} · bulunamayan {bulunamadi} · hata {hata}", flush=True)
