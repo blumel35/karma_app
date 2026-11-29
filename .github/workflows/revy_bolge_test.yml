@@ -1,0 +1,86 @@
+name: Test · Revy Bölge Emsal (koordinatlı)
+
+# TEST (29.11.2026): Bir mahallenin Revy ilanlarını koordinatlarıyla okur,
+# verilen ilanın çevresindeki emsalleri log'a yazar, CSV'leri "Artifacts"
+# bölümüne koyar. Yalnızca elle çalıştırılır.
+on:
+  workflow_dispatch:
+    inputs:
+      merkez_ilan:
+        description: 'Merkez ilan no (ör. sahibinden 1346355688)'
+        required: false
+        default: ''
+      ilce_id:
+        description: 'Revy ilçe id (Bornova = 493)'
+        required: false
+        default: '493'
+      mahalle_id:
+        description: 'Revy mahalle id (Kazımdirik = 36673), virgülle birden fazla'
+        required: false
+        default: '36673'
+      yaricap_m:
+        description: 'Yarıçap (metre)'
+        required: false
+        default: '300'
+      max_sayfa:
+        description: 'Sekme başına en fazla sayfa'
+        required: false
+        default: '60'
+
+concurrency:
+  group: revy-detay
+  cancel-in-progress: false
+
+jobs:
+  bolge-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+      - name: Bağımlılıkları kur
+        run: |
+          pip install --upgrade pip
+          pip install selenium pandas openpyxl supabase python-dateutil requests streamlit beautifulsoup4
+      - name: Supabase secrets dosyasını oluştur
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          mkdir -p .streamlit
+          cat > .streamlit/secrets.toml <<TOML
+          [supabase]
+          url = "$SUPABASE_URL"
+          secret_key = "$SUPABASE_SECRET_KEY"
+          TOML
+      - name: Bölgeyi oku ve emsal hesapla
+        env:
+          MERKEZ_ILAN: ${{ github.event.inputs.merkez_ilan }}
+          ILCE_ID: ${{ github.event.inputs.ilce_id }}
+          MAHALLE_ID: ${{ github.event.inputs.mahalle_id }}
+          YARICAP_M: ${{ github.event.inputs.yaricap_m }}
+          MAX_SAYFA: ${{ github.event.inputs.max_sayfa }}
+          REVY_GIRIS_URL: ${{ secrets.REVY_GIRIS_URL }}
+          REVY1_KULLANICI: ${{ secrets.REVY1_KULLANICI }}
+          REVY1_SIFRE: ${{ secrets.REVY1_SIFRE }}
+          REVY1_OFIS_AKTIF_URL: ${{ secrets.REVY1_OFIS_AKTIF_URL }}
+          REVY2_KULLANICI: ${{ secrets.REVY2_KULLANICI }}
+          REVY2_SIFRE: ${{ secrets.REVY2_SIFRE }}
+          REVY2_OFIS_AKTIF_URL: ${{ secrets.REVY2_OFIS_AKTIF_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python tools/revy_bolge_test.py
+      - name: CSV'leri sakla
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bolge-test
+          path: |
+            bolge_ilanlar.csv
+            bolge_emsal.csv
+          if-no-files-found: ignore
