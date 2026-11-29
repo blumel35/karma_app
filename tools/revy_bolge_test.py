@@ -17,6 +17,7 @@ Ortam değişkenleri:
 Çıktı: bolge_ilanlar.csv (ve merkez verilirse bolge_emsal.csv)
 """
 import csv
+import re
 import math
 import os
 import statistics
@@ -169,34 +170,73 @@ def ozet(rows):
         x["birim"] = x["fiyat"] / x["m2"]
         yakin.append(x)
 
-    def grup(islem, ayni_oda):
-        g = [x for x in yakin if x["islem"] == islem and (not ayni_oda or x["oda"] == m["oda"])]
-        return g
+    def yas_bant(v):
+        n = [int(t) for t in re.findall(r"\d+", str(v or ""))]
+        if not n:
+            return "?"
+        u = max(n)
+        if "üst" in str(v).lower() or u > 30:
+            return "30+"
+        return "0-5" if u <= 5 else "6-15" if u <= 15 else "16-30"
 
-    for baslik, islem in (("SATILIK", "sale"), ("KİRALIK", "rent")):
-        for ayni in (True, False):
-            g = grup(islem, ayni)
+    def kat_tip(kat, toplam):
+        k = str(kat or "").lower()
+        t = [int(x) for x in re.findall(r"\d+", str(toplam or ""))]
+        t = max(t) if t else None
+        if any(w in k for w in ("bodrum", "kot", "zemin", "bahçe", "giriş", "villa")):
+            return "alt"
+        if "çatı" in k or "dubleks" in k:
+            return "son"
+        n = re.findall(r"\d+", k)
+        if n and t:
+            return "son" if int(n[0]) >= t else "ara"
+        return "ara" if n else "?"
+
+    for x in yakin + [m]:
+        x["yas_bant"], x["kat_tip"] = yas_bant(x["bina_yasi"]), kat_tip(x["kat"], x["toplam_kat"])
+    print(f"   merkez: yaş bandı {m['yas_bant']} · kat tipi {m['kat_tip']} ({m['kat']} / {m['toplam_kat']})", flush=True)
+
+    SEVIYE = [
+        ("aynı oda", ()),
+        ("+ yaş bandı", ("yas_bant",)),
+        ("+ kat tipi", ("yas_bant", "kat_tip")),
+    ]
+    # NOT: asansör Revy liste verisinde yok; kat sayısı asansörün yerine
+    # KULLANILMAZ (eski 5+ katlı asansörsüz / 4 katlı asansörlü binalar var).
+    # Asansör ileride daraltılmış emsallerin detay sayfalarından okunacak.
+
+    def grup(islem, alanlar):
+        return [x for x in yakin if x["islem"] == islem and x["oda"] == m["oda"]
+                and all(x[a] == m[a] for a in alanlar)]
+
+    secilen = {}
+    for baslik, islem, asgari in (("SATILIK", "sale", 5), ("KİRALIK", "rent", 5)):
+        print(f"\n{baslik} · {YARICAP:.0f} m · son {AY} ay · oda {m['oda']}", flush=True)
+        for ad, alanlar in SEVIYE:
+            g = grup(islem, alanlar)
             if not g:
-                print(f"\n{baslik} · {'aynı oda' if ayni else 'tüm odalar'}: emsal yok", flush=True)
+                print(f"   {ad:<28} emsal yok", flush=True)
                 continue
             b = sorted(x["birim"] for x in g)
             q = statistics.quantiles(b, n=4) if len(b) >= 4 else [b[0], statistics.median(b), b[-1]]
-            print(f"\n{baslik} · {'aynı oda (' + str(m['oda']) + ')' if ayni else 'tüm odalar'} · {YARICAP:.0f} m · son {AY} ay: "
-                  f"{len(g)} ilan ({sum(1 for x in g if x['sekme']=='aktif')} aktif) · "
-                  f"medyan {statistics.median(b):,.0f} TL/m² · çeyrekler {q[0]:,.0f} – {q[-1]:,.0f}", flush=True)
-            sites = {}
-            for x in g:
-                sites[x["site_adi"] or "(site adı yok)"] = sites.get(x["site_adi"] or "(site adı yok)", 0) + 1
-            print("   siteler: " + ", ".join(f"{k} ({v})" for k, v in sorted(sites.items(), key=lambda t: -t[1])[:8]), flush=True)
+            fark = f" · merkez {100*(m['fiyat']/m['m2']/statistics.median(b)-1):+.0f}%" if islem == "sale" else ""
+            print(f"   {ad:<28} {len(g):>3} ilan · medyan {statistics.median(b):>8,.0f} · çeyrek {q[0]:,.0f}–{q[-1]:,.0f}{fark}", flush=True)
+            if len(g) >= asgari:
+                secilen[islem] = (ad, g)
+        if islem in secilen:
+            print(f"   → kullanılan seviye: {secilen[islem][0]} ({len(secilen[islem][1])} emsal)", flush=True)
 
-    sat = [x["birim"] for x in grup("sale", True)]
-    kir = [x["birim"] for x in grup("rent", True)]
-    if len(sat) >= 3:
-        med = statistics.median(sat)
-        print(f"\n📊 Merkez ilan, aynı odalı {len(sat)} satılık emsale göre: {100*(m['fiyat']/m['m2']/med-1):+.0f}%", flush=True)
-    if len(kir) >= 3 and m["islem"] == "sale":
-        kira = statistics.median(kir) * m["m2"]
-        print(f"💰 Tahmini kira ≈ {kira:,.0f} TL/ay ({len(kir)} kiralık emsal) · amortisman ≈ {m['fiyat']/(kira*12):.1f} yıl", flush=True)
+    if "sale" in secilen:
+        ad, g = secilen["sale"]
+        b = sorted(x["birim"] for x in g)
+        med = statistics.median(b)
+        sira = sum(1 for v in b if v < m["fiyat"] / m["m2"]) / len(b)
+        print(f"\n📊 SONUÇ · {ad}: emsal medyanı {med:,.0f} TL/m² · merkez {100*(m['fiyat']/m['m2']/med-1):+.0f}% · "
+              f"emsallerin %{100*sira:.0f}'inden pahalı", flush=True)
+    if "rent" in secilen and m["islem"] == "sale":
+        ad, g = secilen["rent"]
+        kira = statistics.median([x["birim"] for x in g]) * m["m2"]
+        print(f"💰 Tahmini kira ≈ {kira:,.0f} TL/ay ({ad}, {len(g)} emsal) · amortisman ≈ {m['fiyat']/(kira*12):.1f} yıl", flush=True)
 
     with open("bolge_emsal.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=list(yakin[0].keys()) if yakin else ["bos"])
