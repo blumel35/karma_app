@@ -1,0 +1,71 @@
+name: Zeta Radar · Revy İlan Detayları
+
+# FSBO ve Startkey ilanlarının Revy detaylarını (fotoğraf, ilan sahibi,
+# telefon, açıklama, özellikler, tarihçe) okuyup zr_ilan_detay tablosuna
+# yazar (revy_detay_job.py). Hangi ilanların okunacağına Supabase'deki
+# zr__detay_hedefleri() karar verir; her çalışma en fazla MAX_ILAN ilan okur.
+#
+# Saatler: İzmir Pazar Senkronizasyonu (04:00 UTC) bittikten sonra, gün içine
+# yayılmış 3 tur (05:30, 08:30, 11:30 UTC = 08:30, 11:30, 14:30 Türkiye).
+on:
+  schedule:
+    - cron: '30 5,8,11 * * *'
+  workflow_dispatch:
+    inputs:
+      max_ilan:
+        description: 'Bu çalışmada en fazla kaç ilan okunsun'
+        required: false
+        default: '400'
+
+concurrency:
+  group: revy-detay
+  cancel-in-progress: false
+
+jobs:
+  revy-detay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    steps:
+      - name: Repoyu çek
+        uses: actions/checkout@v4
+
+      - name: Python kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Chrome kur
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
+      - name: Bağımlılıkları kur
+        run: |
+          pip install --upgrade pip
+          pip install selenium pandas openpyxl supabase python-dateutil requests streamlit beautifulsoup4
+
+      - name: Supabase secrets dosyasını oluştur
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          mkdir -p .streamlit
+          cat > .streamlit/secrets.toml <<TOML
+          [supabase]
+          url = "$SUPABASE_URL"
+          secret_key = "$SUPABASE_SECRET_KEY"
+          TOML
+
+      - name: Revy ilan detaylarını oku
+        env:
+          MAX_ILAN: ${{ github.event.inputs.max_ilan || '400' }}
+          REVY_GIRIS_URL: ${{ secrets.REVY_GIRIS_URL }}
+          REVY1_KULLANICI: ${{ secrets.REVY1_KULLANICI }}
+          REVY1_SIFRE: ${{ secrets.REVY1_SIFRE }}
+          REVY1_OFIS_AKTIF_URL: ${{ secrets.REVY1_OFIS_AKTIF_URL }}
+          REVY2_KULLANICI: ${{ secrets.REVY2_KULLANICI }}
+          REVY2_SIFRE: ${{ secrets.REVY2_SIFRE }}
+          REVY2_OFIS_AKTIF_URL: ${{ secrets.REVY2_OFIS_AKTIF_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python revy_detay_job.py
