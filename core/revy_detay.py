@@ -100,6 +100,9 @@ def _foto_tekil(liste):
     return cikti
 
 
+REVY_SABIT_TEL = {"02128242020"}
+
+
 def _tarihce(B):
     t = {"durum": [], "fiyat": [], "sahip": ""}
 
@@ -231,6 +234,9 @@ def detay_ayristir(html):
         n = re.sub(r"\D", "", a.get("href", ""))
         if len(n) >= 10:
             n = "0" + n[-10:]
+            # 0212 824 20 20 = Revy'nin kendi destek hattı (her sayfada var) → ilan telefonu değil
+            if n in REVY_SABIT_TEL:
+                continue
             if n not in tel:
                 tel.append(n)
 
