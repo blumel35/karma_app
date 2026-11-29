@@ -73,6 +73,15 @@ def _mt_str(v):
     return s if s and s.lower() not in ("nan", "none", "<na>") else None
 
 
+def _mt_site_adi(v):
+    """Revy 'Site Adı' sütunu. 'Evet (Site Adı Belirtilmemiş)' gibi yer
+    tutucular boş sayılır (29.11.2026 — Meltem: site bazlı emsal için)."""
+    s = _mt_str(v)
+    if not s or "belirtilmem" in s.lower() or s.lower() in ("evet", "hayır", "hayir", "-"):
+        return None
+    return s
+
+
 def _mt_satir_to_kayit(row, aktif: bool):
     from datetime import datetime
 
@@ -100,6 +109,8 @@ def _mt_satir_to_kayit(row, aktif: bool):
         "kat":                    _mt_str(row.get("Bulunduğu kat")),
         "bina_yasi":              _mt_str(row.get("Bina Yaşı")),
         "site_icerisinde":        _mt_str(row.get("Site içerisinde")),
+        "site_adi":               _mt_site_adi(row.get("Site Adı")),
+        "ilk_fiyat":              _mt_sayi(row.get("İlk Fiyat")),
         "kullanim_durumu":        _mt_str(row.get("Kullanım Durumu")),
         "esyali":                 _mt_str(row.get("Eşyalı")),
         "ilan_tarihi":            _mt_tarih(row.get("İlan tarihi")),

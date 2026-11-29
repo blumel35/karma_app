@@ -108,6 +108,12 @@ def main():
                 "aciklama": d["aciklama"], "detay": d["detay"], "gruplar": d["gruplar"],
                 "ozellikler": d["ozellikler"], "tarihce": d["tarihce"], "ilan_gun": d["ilan_gun"],
                 "pasif": d["pasif"], "ilan_sahipligi": d["ilan_sahipligi"],
+                # Arama JSON'undan: koordinat + site adı + yayın tarihleri / fiyat değişimi
+                "enlem": d["meta"].get("enlem"), "boylam": d["meta"].get("boylam"),
+                "site_adi": d["meta"].get("site_adi") or (
+                    None if "belirtilmem" in (d["detay"].get("Site Adı") or "belirtilmem").lower()
+                    else d["detay"].get("Site Adı")),
+                "revy_meta": d["meta"],
             })
         if len(tampon) + len(hatali) >= 20:
             yaz()

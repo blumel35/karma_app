@@ -32,6 +32,31 @@ REVY_ETIKET = ['Site içerisinde mi?', 'Site Adı', 'Eşyalı mı?', 'Net m2', '
                'Tapu Durumu', 'Aylık Kira Getirisi', 'Krediye Uygunluk', 'Takas', 'Depozito', 'Kimden', 'Otopark',
                'Asansör', 'Cephe Durumu', 'Yapı Durumu', 'Kaks (Emsal)', 'Gabari', 'Ada No', 'Parsel No',
                'Pafta No', 'Giriş Yüksekliği']
+# Arama JSON'undan gelen ek bilgiler (koordinat, site adı, yayın tarihleri…), uuid → dict.
+# Detay sayfası bunları vermiyor; arama cevabında zaten geliyor (29.11.2026).
+ARAMA_META = {}
+
+
+def _arama_meta(o):
+    def sayi(v):
+        try:
+            return float(v) if v not in (None, "") else None
+        except (TypeError, ValueError):
+            return None
+    site = (o.get("site_name") or "").strip()
+    if not site or "belirtilmem" in site.lower():
+        site = None
+    return {
+        "enlem": sayi(o.get("latitude")), "boylam": sayi(o.get("longitude")),
+        "site_adi": site,
+        "yayin_baslangic": o.get("advertisement_start_date"),
+        "yayin_bitis": o.get("advertisement_end_date"),
+        "fiyat_degisim": o.get("price_changed"),
+        "ilan_no": o.get("advertisement_number"),
+        "kaynak": (o.get("resource") or {}).get("name"),
+    }
+
+
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 
 
@@ -57,6 +82,8 @@ def uuid_bul(session, headers, ilan_no):
         try:
             veri = r.json()
             for o in (veri.get("data") or []):
+                if isinstance(o, dict) and o.get("id"):
+                    ARAMA_META[o["id"]] = _arama_meta(o)
                 for x in UUID_RE.findall(json.dumps(o)):
                     if x not in ids:
                         ids.append(x)
@@ -287,5 +314,6 @@ def ilan_detay_oku(session, headers, ilan_no):
         d = detay_ayristir(html)
         pn = d.get("portal_no") or ""
         if not pn or ilan_no in pn or pn in ilan_no:
+            d["meta"] = ARAMA_META.pop(uid, {}) or {}
             return uid, d
     return None, None
