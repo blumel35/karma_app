@@ -1,0 +1,67 @@
+name: Revy · İlan Koordinatları
+
+# 01.12.2026 — İzmir konut ilanlarını koordinatlarıyla izmir_ilan_koordinat
+# tablosuna yazar (tools/revy_koordinat_job.py). Şimdilik yalnızca elle
+# çalıştırılır; ilk test Balçova (488).
+on:
+  workflow_dispatch:
+    inputs:
+      ilce_ids:
+        description: 'Revy ilçe id, virgülle (Balçova = 488, Bornova = 493)'
+        required: false
+        default: '488'
+      sekmeler:
+        description: 'aktif, arsiv ya da aktif,arsiv'
+        required: false
+        default: 'aktif,arsiv'
+      arsiv_ay:
+        description: 'Arşivde kaç ay geriye'
+        required: false
+        default: '12'
+
+concurrency:
+  group: revy-detay
+  cancel-in-progress: false
+
+jobs:
+  koordinat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+      - name: Bağımlılıkları kur
+        run: |
+          pip install --upgrade pip
+          pip install selenium pandas openpyxl supabase python-dateutil requests streamlit beautifulsoup4
+      - name: Supabase secrets dosyasını oluştur
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          mkdir -p .streamlit
+          cat > .streamlit/secrets.toml <<TOML
+          [supabase]
+          url = "$SUPABASE_URL"
+          secret_key = "$SUPABASE_SECRET_KEY"
+          TOML
+      - name: Koordinatları oku ve yaz
+        env:
+          ILCE_IDS: ${{ github.event.inputs.ilce_ids }}
+          SEKMELER: ${{ github.event.inputs.sekmeler }}
+          ARSIV_AY: ${{ github.event.inputs.arsiv_ay }}
+          REVY_GIRIS_URL: ${{ secrets.REVY_GIRIS_URL }}
+          REVY1_KULLANICI: ${{ secrets.REVY1_KULLANICI }}
+          REVY1_SIFRE: ${{ secrets.REVY1_SIFRE }}
+          REVY1_OFIS_AKTIF_URL: ${{ secrets.REVY1_OFIS_AKTIF_URL }}
+          REVY2_KULLANICI: ${{ secrets.REVY2_KULLANICI }}
+          REVY2_SIFRE: ${{ secrets.REVY2_SIFRE }}
+          REVY2_OFIS_AKTIF_URL: ${{ secrets.REVY2_OFIS_AKTIF_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python tools/revy_koordinat_job.py
