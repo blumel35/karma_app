@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Talep Panosu · Zeta Radar</title>
+<meta name="theme-color" content="#0F2340">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../zr.css?v=20261201b">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../zr.js?v=20261201b"></script>
+<script>window.ZR_PANO = { tur: 'talep', sayfa: 'talepler', birim: 'talep', tablo: 'alici_talepleri', degerAd: 'Bütçe', metinAd: 'Talep', excelAd: 'Talepler', excelDosya: 'talepler' };</script>
+</head>
+<body>
+<main class="zr-ana" id="ana">
+  <div class="sayfa-bas">
+    <div><h1>Talep Panosu</h1></div>
+    <span class="alt" id="altBaslik">Zeta + Startkey</span>
+    <div class="sag-grup">
+      <div style="display:flex;gap:6px">
+        <button class="hap aktif" id="hapTumu">Tümü</button>
+        <button class="hap yeni" id="hapYeni">Son 24 saat</button>
+      </div>
+      <div class="segment" role="group" aria-label="Görünüm">
+        <button id="gKart" class="aktif">Kart</button><button id="gTablo">Tablo</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="kutu bolge-bar" id="bolgeBar"></div>
+
+  <div class="filtre-ac"><button id="filtreAc">Filtrele</button></div>
+  <div class="kutu filtre kapali" id="filtre">
+    <label>İlçe<select id="fIlce"></select></label>
+    <label>İşlem<select id="fIslem"><option value="">Satılık + kiralık</option><option>Satılık</option><option>Kiralık</option></select></label>
+    <label>Mülk tipi<select id="fMulk"><option value="">Tümü</option></select></label>
+    <label>Oda<select id="fOda"><option value="">Tümü</option><option>1+0</option><option>1+1</option><option>2+1</option><option>3+1</option><option>4+1</option><option value="5">5+1 ve üzeri</option></select></label>
+    <label>Zaman<select id="fZaman"><option value="1">Son 24 saat</option><option value="7">Son 7 gün</option><option value="30">Son 30 gün</option><option value="60" selected>Son 60 gün</option><option value="183">Son 6 ay</option></select></label>
+    <label>Sırala<select id="fSira"><option value="yeni">En yeni</option><option value="artan">Bütçe (artan)</option><option value="azalan">Bütçe (azalan)</option></select></label>
+    <label class="ara">Ara<input id="fAra" type="search" placeholder="mahalle, danışman, kelime…"></label>
+  </div>
+
+  <div class="ozet-satir" id="ozetSatir"></div>
+  <div id="icerik"><div class="yukleniyor">Talepler yükleniyor…</div></div>
+  <div class="dipnot">Kartta talebi gönderen danışmanın iletişim bilgisi görünür; Zeta danışmanlarının elle girdiği müşteri adı/telefonu görünmez. Aynı danışmanın 14 gün içinde tekrar gönderdiği aynı talep tek kartta “×N” olarak birleşir.</div>
+</main>
+
+<script src="../pano.js?v=20261201b"></script>
+</body>
+</html>

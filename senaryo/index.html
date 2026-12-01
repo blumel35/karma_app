@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Senaryo Hesaplayıcı · Zeta Radar</title>
+<meta name="theme-color" content="#0F2340">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../zr.css?v=20261201b">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../zr.js?v=20261201b"></script>
+<style>
+.sn-form{padding:16px;display:flex;flex-direction:column;gap:14px}
+.sn-form h3{margin:4px 0 0;font-size:14px;color:var(--lacivert)}
+.sn-form h3 small{font-weight:400;color:var(--yazi3)}
+.sn-izgara{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.sn-form label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--yazi3)}
+.sn-form input[type=text]{font:inherit;font-size:14px;color:var(--yazi);padding:9px 10px;border:1px solid var(--cizgi2);border-radius:9px;background:#fff}
+.sn-form input[data-tl]{text-align:right;font-variant-numeric:tabular-nums}
+.sn-radyo{display:flex;flex-wrap:wrap;gap:6px}
+.sn-radyo label{flex-direction:row;cursor:pointer}
+.sn-radyo input{position:absolute;opacity:0;width:1px;height:1px}
+.sn-radyo span{border:1px solid var(--cizgi2);border-radius:999px;padding:7px 14px;font-size:13.5px;font-weight:600;color:var(--yazi2);background:#fff}
+.sn-radyo input:checked+span{background:var(--lacivert);border-color:var(--lacivert);color:#fff}
+.sn-radyo input:focus-visible+span{outline:2px solid var(--mavi);outline-offset:2px}
+.sn-link{padding:14px 16px;display:flex;flex-direction:column;gap:8px;border-color:#1F7A5C55;background:#1F7A5C0A}
+.sn-link code{font-size:13px;background:#fff;border:1px solid var(--cizgi);border-radius:8px;padding:8px 10px;overflow-wrap:anywhere}
+.sn-dugmeler{display:flex;gap:8px;flex-wrap:wrap}
+.sn-dugmeler a,.sn-dugmeler button{text-decoration:none;font-size:13.5px;padding:8px 13px}
+.sn-kart{padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.sn-kart .ust{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sn-kart b{font-size:15.5px}
+.sn-etiket{font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 9px;background:#2D5FA814;color:var(--mavi)}
+.sn-ozet{font-size:13px;color:var(--yazi2)}
+</style>
+</head>
+<body>
+<main class="zr-ana">
+  <div class="sayfa-bas"><div><h1>Senaryo Hesaplayıcı</h1></div><span class="alt">Müşteriye özel “Üç Olası Yol” linki</span>
+    <div class="sag-grup"><a class="btn" href="goster/?bos=1" target="zr_ilan">Boş hesaplayıcıyı aç ↗</a><button class="btn ana" id="yeniBtn">+ Yeni senaryo</button></div>
+  </div>
+  <div id="sonLink"></div>
+  <form class="kutu sn-form gizli" id="form" autocomplete="off">
+    <div style="display:flex;align-items:center;gap:8px"><h3 id="formBaslik" style="font-size:17px;margin:0">Yeni senaryo</h3><button type="button" class="link-btn" id="formKapat" style="margin-left:auto">Kapat</button></div>
+    <label>Müşteri adı *<input type="text" name="musteri_adi" required placeholder="örn. Ahmet Yılmaz"></label>
+    <div><div style="font-size:12.5px;color:var(--yazi3);margin-bottom:4px">Arayüz</div>
+      <div class="sn-radyo"><label><input type="radio" name="surum" value="klasik" checked><span>Klasik (tek sayfa)</span></label><label><input type="radio" name="surum" value="sihirbaz"><span>Bölümlü (3 sayfa)</span></label></div></div>
+    <h3>Mülk bilgileri <small>(opsiyonel)</small></h3>
+    <div class="sn-radyo"><label><input type="radio" name="mulk_turu" value="konut" checked><span>Konut</span></label><label><input type="radio" name="mulk_turu" value="ticari"><span>Ticari</span></label><label><input type="radio" name="mulk_turu" value="arsa"><span>Arsa</span></label></div>
+    <div class="sn-izgara">
+      <label>Konum<input type="text" name="konum" placeholder="örn. Bornova, İzmir"></label>
+      <label id="lOda"><span>Oda sayısı</span><input type="text" name="oda_sayisi" placeholder="örn. 3+1"></label>
+      <label id="lYas">Bina yaşı<input type="text" name="bina_yasi" placeholder="örn. 8" inputmode="numeric"></label>
+      <label id="lM2"><span>m²</span><input type="text" name="m2" placeholder="örn. 120" inputmode="numeric"></label>
+      <label style="grid-column:1/-1">Diğer özellikler<input type="text" name="ozellikler" placeholder="örn. Asansör, Otopark, Balkon"></label>
+      <label class="arsa">İmar durumu<input type="text" name="imar_durumu" placeholder="örn. Konut imarlı"></label>
+      <label class="arsa">Kaks / emsal<input type="text" name="kaks_emsal" placeholder="örn. 1.5"></label>
+    </div>
+    <h3>Değerleme raporu sonuçları <small>(bilgi amaçlı)</small></h3>
+    <div class="sn-izgara">
+      <label>Kısa vade / hızlı satış (TL)<input type="text" name="deger_kisa" data-tl inputmode="numeric" placeholder="16.000.000"></label>
+      <label>Orta vade (TL)<input type="text" name="deger_orta" data-tl inputmode="numeric" placeholder="17.500.000"></label>
+      <label>Uzun vade (TL)<input type="text" name="deger_uzun" data-tl inputmode="numeric" placeholder="19.000.000"></label>
+    </div>
+    <h3>Önerilen fiyat / gelen teklif <small>(doluysa kısa vadeyi ezer)</small></h3>
+    <div class="sn-izgara">
+      <label>Önerilen fiyat / gelen teklif (TL)<input type="text" name="oneri_fiyat" data-tl inputmode="numeric"></label>
+      <label>Hedef satış fiyatı (TL)<input type="text" name="hedef_fiyat" data-tl inputmode="numeric" placeholder="biliyorsan"></label>
+    </div>
+    <h3>Piyasa varsayımları <small>(müşteri kendi tarafında oynatabilir)</small></h3>
+    <div class="sn-izgara">
+      <label>Piyasada satış süresi (ay)<input type="text" name="piyasa_satis_suresi" inputmode="numeric" placeholder="örn. 6"></label>
+      <label>Ort. m² fiyatı (TL)<input type="text" name="ort_m2_fiyati" data-tl inputmode="numeric" placeholder="145.000"></label>
+      <label>Piyasa faiz oranı (%)<input type="text" name="piyasa_faiz_orani" inputmode="decimal" placeholder="10–70 arası, örn. 45"></label>
+    </div>
+    <h3>Bekleme süresince maliyet ve kira <small>(opsiyonel)</small></h3>
+    <div class="sn-izgara">
+      <label>Aylık maliyet (TL)<input type="text" name="aylik_maliyet" data-tl inputmode="numeric" placeholder="aidat vb."></label>
+      <label>Tek seferlik maliyet (TL)<input type="text" name="tek_seferlik_maliyet" data-tl inputmode="numeric" placeholder="kredi kapama vb."></label>
+      <label>Aylık kira geliri (TL)<input type="text" name="aylik_kira_geliri" data-tl inputmode="numeric" placeholder="kiradaysa"></label>
+    </div>
+    <div class="sn-dugmeler"><button class="btn ana" type="submit" id="kaydetBtn">Link oluştur</button></div>
+  </form>
+  <div class="ozet-satir"><span id="sayac"></span><label class="anahtar gizli" id="tumuKap"><input type="checkbox" id="tumu"><span class="ray"></span>Tüm danışmanların senaryoları</label></div>
+  <div id="liste"><div class="yukleniyor">Yükleniyor…</div></div>
+  <div class="dipnot">Müşteri linki girişsiz açılır ve yalnızca o senaryoyu gösterir. Karma App'ten daha önce gönderilen linkler çalışmaya devam eder.</div>
+</main>
+<script>
+(function () {
+  var Z, $ = function (id) { return document.getElementById(id); };
+  var ben, liste = [], duzenlenen = null;
+  var TL = ['deger_kisa', 'deger_orta', 'deger_uzun', 'oneri_fiyat', 'hedef_fiyat', 'ort_m2_fiyati', 'aylik_maliyet', 'tek_seferlik_maliyet', 'aylik_kira_geliri'];
+  var METIN = ['musteri_adi', 'konum', 'oda_sayisi', 'bina_yasi', 'm2', 'ozellikler', 'imar_durumu', 'kaks_emsal', 'piyasa_satis_suresi', 'piyasa_faiz_orani'];
+
+  ZR.basla('senaryo').then(function (b) {
+    Z = ZR; ben = b;
+    if (['admin', 'broker', 'yonetici', 'medya'].indexOf(String(ben.rol || '').toLowerCase()) >= 0) $('tumuKap').classList.remove('gizli');
+    $('tumu').onchange = yukle;
+    $('yeniBtn').onclick = function () { formAc(null); };
+    $('formKapat').onclick = function () { $('form').classList.add('gizli'); };
+    $('form').onsubmit = kaydet;
+    document.querySelectorAll('input[data-tl]').forEach(function (i) {
+      i.oninput = function () { var r = i.value.replace(/\D/g, ''); i.value = r ? (+r).toLocaleString('tr-TR') : ''; };
+    });
+    document.querySelectorAll('input[name=mulk_turu]').forEach(function (r) { r.onchange = turAyarla; });
+    turAyarla();
+    yukle();
+  });
+
+  function turAyarla() {
+    var t = (document.querySelector('input[name=mulk_turu]:checked') || {}).value;
+    $('lOda').querySelector('span').textContent = t === 'ticari' ? 'İşyeri tipi' : 'Oda sayısı';
+    $('lOda').querySelector('input').placeholder = t === 'ticari' ? 'örn. Ofis, Dükkan' : 'örn. 3+1';
+    $('lM2').querySelector('span').textContent = t === 'arsa' ? 'm² (arsa alanı)' : 'm²';
+    $('lYas').classList.toggle('gizli', t === 'arsa');
+    document.querySelectorAll('.arsa').forEach(function (e) { e.classList.toggle('gizli', t !== 'arsa'); });
+  }
+  function linkOf(s) {
+    return Z.KOK + 'senaryo/goster/?kod=' + encodeURIComponent(s.kod) + (s.musteri_adi ? '&musteri=' + encodeURIComponent(String(s.musteri_adi).trim().replace(/\s+/g, '-')) : '');
+  }
+  function waLink(s) {
+    return 'https://wa.me/?text=' + encodeURIComponent((s.musteri_adi ? s.musteri_adi + ', mülkünüze özel hazırladığım senaryo: ' : 'Mülkünüze özel senaryo: ') + linkOf(s));
+  }
+  function kopyala(metin) {
+    (navigator.clipboard ? navigator.clipboard.writeText(metin) : Promise.reject()).then(function () { Z.bildir('Link kopyalandı'); }, function () { prompt('Linki kopyala:', metin); });
+  }
+  function dugmeler(s) {
+    return '<div class="sn-dugmeler"><a class="btn" href="' + Z.esc(linkOf(s)) + '" target="zr_ilan">Aç ↗</a>' +
+      '<button class="btn" data-kopya="' + Z.esc(s.id) + '">Linki kopyala</button>' +
+      '<a class="btn" href="' + Z.esc(waLink(s)) + '" target="zr_ilan">WhatsApp ile gönder</a>' +
+      '<button class="btn" data-kopyala-yeni="' + Z.esc(s.id) + '" title="Bu bilgilerle yeni bir link oluştur">Bu bilgilerle yeni</button>' +
+      (s.danisman === ben.ad ? '<button class="btn" data-duz="' + Z.esc(s.id) + '">Düzenle</button><button class="btn" data-sil="' + Z.esc(s.id) + '">Sil</button>' : '') + '</div>';
+  }
+  function yukle() {
+    $('liste').innerHTML = '<div class="yukleniyor">Yükleniyor…</div>';
+    Z.sb.rpc('zr_senaryolarim', { p_tumu: $('tumu').checked }).then(function (r) {
+      if (r.error) { $('liste').innerHTML = '<div class="hata">Senaryolar alınamadı: ' + Z.esc(r.error.message) + '</div>'; return; }
+      liste = r.data || []; ciz();
+    });
+  }
+  function tlYaz(v) { var n = String(v || '').replace(/\D/g, ''); return n ? (+n).toLocaleString('tr-TR') + ' TL' : ''; }
+  function ciz() {
+    $('sayac').textContent = liste.length + ' senaryo';
+    if (!liste.length) { $('liste').innerHTML = '<div class="kutu bos">Henüz senaryo oluşturmadın. “+ Yeni senaryo” ile başla.</div>'; return; }
+    $('liste').innerHTML = '<div class="izgara">' + liste.map(function (s) {
+      var ozet = [s.konum, s.oda_sayisi, s.m2 ? s.m2 + ' m²' : '', s.deger_kisa ? 'Kısa vade ' + tlYaz(s.deger_kisa) : '', s.oneri_fiyat ? 'Öneri ' + tlYaz(s.oneri_fiyat) : ''].filter(Boolean).join(' · ');
+      return '<article class="kutu sn-kart"><div class="ust"><b>' + Z.esc(s.musteri_adi || '-') + '</b><span class="sn-etiket">' + (s.surum === 'sihirbaz' ? 'Bölümlü' : 'Klasik') + '</span></div>' +
+        '<div class="sn-ozet">' + Z.esc(ozet || 'Ek bilgi girilmemiş') + '</div>' +
+        '<div class="dipnot">' + Z.esc(Z.zamanYaz(s.olusturma_tarihi)) + (s.danisman !== ben.ad ? ' · ' + Z.esc(s.danisman) : '') + '</div>' + dugmeler(s) + '</article>';
+    }).join('') + '</div>';
+    baglaDugmeler($('liste'));
+  }
+  function baglaDugmeler(kap) {
+    kap.querySelectorAll('[data-kopya]').forEach(function (b) { b.onclick = function () { kopyala(linkOf(bul(b.getAttribute('data-kopya')))); }; });
+    kap.querySelectorAll('[data-duz]').forEach(function (b) { b.onclick = function () { formAc(bul(b.getAttribute('data-duz'))); }; });
+    kap.querySelectorAll('[data-kopyala-yeni]').forEach(function (b) { b.onclick = function () { formAc(bul(b.getAttribute('data-kopyala-yeni')), true); }; });
+    kap.querySelectorAll('[data-sil]').forEach(function (b) {
+      b.onclick = function () {
+        var s = bul(b.getAttribute('data-sil'));
+        if (!confirm((s.musteri_adi || 'Bu') + ' senaryosu silinsin mi? Müşterideki link de çalışmaz hale gelir.')) return;
+        Z.sb.rpc('zr_senaryo_sil', { p_id: String(s.id) }).then(function (r) { if (r.error) return Z.bildir('Silinemedi: ' + r.error.message); Z.bildir('Silindi'); yukle(); });
+      };
+    });
+  }
+  function bul(id) { return liste.find(function (s) { return String(s.id) === String(id); }); }
+  function formAc(s, kopya) {
+    duzenlenen = kopya ? null : s; var f = $('form'); f.reset();
+    $('formBaslik').textContent = kopya ? 'Yeni senaryo · ' + (s.musteri_adi || '') + ' bilgileriyle' : (s ? (s.musteri_adi + ' · düzenle') : 'Yeni senaryo');
+    $('kaydetBtn').textContent = (s && !kopya) ? 'Kaydet' : 'Link oluştur';
+    if (s) {
+      METIN.forEach(function (a) { if (f.elements[a]) f.elements[a].value = s[a] || ''; });
+      TL.forEach(function (a) { var r = String(s[a] || '').replace(/\D/g, ''); f.elements[a].value = r ? (+r).toLocaleString('tr-TR') : ''; });
+      var su = f.querySelector('input[name=surum][value="' + (s.surum === 'sihirbaz' ? 'sihirbaz' : 'klasik') + '"]'); if (su) su.checked = true;
+      var mt = f.querySelector('input[name=mulk_turu][value="' + (s.mulk_turu || 'konut') + '"]'); if (mt) mt.checked = true;
+    }
+    turAyarla(); f.classList.remove('gizli'); f.scrollIntoView({ behavior: 'smooth', block: 'start' }); f.elements.musteri_adi.focus();
+  }
+  function kaydet(e) {
+    e.preventDefault();
+    var f = $('form'), alan = {};
+    METIN.forEach(function (a) { alan[a] = f.elements[a].value.trim(); });
+    TL.forEach(function (a) { alan[a] = f.elements[a].value.replace(/\D/g, ''); });
+    alan.surum = (f.querySelector('input[name=surum]:checked') || {}).value || 'klasik';
+    alan.mulk_turu = (f.querySelector('input[name=mulk_turu]:checked') || {}).value || 'konut';
+    if (alan.mulk_turu === 'arsa') alan.bina_yasi = ''; else { alan.imar_durumu = ''; alan.kaks_emsal = ''; }
+    if (!alan.musteri_adi) { Z.bildir('Müşteri adı zorunlu'); return; }
+    var btn = $('kaydetBtn'); btn.disabled = true;
+    Z.sb.rpc('zr_senaryo_kaydet', { p_id: duzenlenen ? String(duzenlenen.id) : null, p_alanlar: alan }).then(function (r) {
+      btn.disabled = false;
+      if (r.error) { Z.bildir('Kaydedilemedi: ' + r.error.message); return; }
+      f.classList.add('gizli');
+      var s = r.data;
+      $('sonLink').innerHTML = '<div class="kutu sn-link"><b>' + (duzenlenen ? 'Senaryo güncellendi' : 'Link hazır') + ' · ' + Z.esc(s.musteri_adi) + '</b><code>' + Z.esc(linkOf(s)) + '</code>' + dugmeler(s) + '</div>';
+      liste = [s].concat(liste.filter(function (x) { return String(x.id) !== String(s.id); }));
+      baglaDugmeler($('sonLink'));
+      yukle(); window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+})();
+</script>
+</body>
+</html>

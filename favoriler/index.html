@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Favorilerim · Zeta Radar</title>
+<meta name="theme-color" content="#0F2340">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../zr.css?v=20261201b">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<meta name="referrer" content="no-referrer">
+<script src="../zr.js?v=20261201b"></script>
+<script>window.ZR_ILAN = { mod: 'favori' };</script>
+<script src="../ilan.js?v=20261201b"></script>
+</head>
+<body>
+<main class="zr-ana">
+  <div class="sayfa-bas"><div><h1>Favorilerim</h1></div><span class="alt">Yıldızladığın kayıtlar burada toplanır</span></div>
+  <div class="segment il-sekme" role="tablist" aria-label="Tür">
+    <button id="sTalep" class="aktif">Talepler</button><button id="sPortfoy">Portföyler</button><button id="sStartkey">Startkey</button>
+  </div>
+  <div id="icerik"><div class="yukleniyor">Yükleniyor…</div></div>
+  <div class="dipnot" id="dipnot"></div>
+</main>
+<script>
+(function () {
+  var sekme = 'talep', talepler = [], portfoyler = [], ilanlar = [];
+  var $ = function (id) { return document.getElementById(id); };
+  var UI = window.ZR_ILAN_UI;
+  ZR.basla('favoriler').then(function () {
+    UI.baslat();
+    [['sTalep', 'talep'], ['sPortfoy', 'portfoy'], ['sStartkey', 'startkey']].forEach(function (x) { $(x[0]).onclick = function () { sekme = x[1]; ciz(); }; });
+    return Promise.all([ZR.sb.rpc('zr_favori_kayitlari'), ZR.sb.rpc('zr_ilan_favori_ilanlar')]).then(function (r) {
+      var hata = r[0].error || r[1].error;
+      if (hata) { $('icerik').innerHTML = '<div class="hata">Favoriler alınamadı: ' + ZR.esc(hata.message) + '</div>'; return; }
+      (r[0].data || []).forEach(function (v) { v._t = v.tarih ? new Date(v.tarih).getTime() : 0; v._adet = 1; (v._tur === 'portfoy' ? portfoyler : talepler).push(v); });
+      talepler.sort(function (a, b) { return b._t - a._t; }); portfoyler.sort(function (a, b) { return b._t - a._t; });
+      ilanlar = (r[1].data || []).map(UI.hazirla); UI.ayarla(ilanlar);
+      ciz();
+    });
+  }).catch(function (e) { $('icerik').innerHTML = '<div class="hata">Yüklenemedi: ' + ZR.esc(e.message || e) + '</div>'; });
+  document.addEventListener('zr-fav', function () { setTimeout(ciz, 150); });
+  function ciz() {
+    var favT = talepler.filter(function (v) { return ZR.favVar('alici_talepleri', v.id); });
+    var favP = portfoyler.filter(function (v) { return ZR.favVar('portfoyler', v.id); });
+    var favS = ilanlar.filter(function (v) { return v.marka === 'startkey' && ZR.favVar('ilan', v.id); });
+    $('sTalep').textContent = 'Talepler · ' + favT.length; $('sPortfoy').textContent = 'Portföyler · ' + favP.length;
+    $('sStartkey').textContent = 'Startkey · ' + favS.length;
+    [['sTalep', 'talep'], ['sPortfoy', 'portfoy'], ['sStartkey', 'startkey']].forEach(function (x) { $(x[0]).classList.toggle('aktif', sekme === x[1]); });
+    var bos = function (ne, yol) { return '<div class="kutu bos">Henüz favori ' + ne + ' yok. Sayfadaki ☆ simgesine dokunarak ekleyebilirsin.<br><a href="../' + yol + '/">Sayfaya git</a></div>'; };
+    if (sekme === 'talep') $('icerik').innerHTML = favT.length ? '<div class="izgara">' + favT.map(function (v) { return ZR.kart(v, 'talep'); }).join('') + '</div>' : bos('talebin', 'talepler');
+    else if (sekme === 'portfoy') $('icerik').innerHTML = favP.length ? '<div class="izgara">' + favP.map(function (v) { return ZR.kart(v, 'portfoy'); }).join('') + '</div>' : bos('portföyün', 'portfoyler');
+    else $('icerik').innerHTML = favS.length ? favS.map(UI.satir).join('') : bos('Startkey ilanın', 'startkey');
+    $('dipnot').innerHTML = sekme === 'startkey'
+      ? 'Favori ilanlar yayından kalksa da burada kalır; “Revy’de aç” ile Revy arşivinden takip edebilirsin.'
+      : 'FSBO ilanları favoriler yerine üst bardaki <a href="../takip/">FSBO takip listende</a> tutulur.';
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>FSBO · Takiplerim · Zeta Radar</title>
+<meta name="theme-color" content="#0F2340">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../zr.css?v=20261201b">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../zr.js?v=20261201b"></script>
+<script>window.ZR_ILAN = { mod: 'takip' };</script>
+</head>
+<body>
+<main class="zr-ana il-ana">
+  <div class="sayfa-bas"><div><h1>FSBO İlanları</h1></div><span class="alt">Takibe aldığın ilanlar · yalnızca sen görürsün</span></div>
+  <nav class="il-sekme" aria-label="FSBO bölümleri"><a href="../fsbo/">Tüm ilanlar</a><a href="../takip/" aria-current="page">Takiplerim (<span id="sekmeSay">·</span>)</a></nav>
+  <div id="durumBar"></div>
+  <div class="ozet-satir"><span id="sayac"></span></div>
+  <div id="liste"><div class="yukleniyor">Yükleniyor…</div></div>
+  <div class="dipnot">Yayından kalkan ilanlar da listede kalır. İlanı, notları ve aşamayı görmek için satıra dokun.</div>
+</main>
+<script src="../ilan.js?v=20261201b"></script>
+</body>
+</html>
