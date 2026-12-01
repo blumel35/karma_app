@@ -1,0 +1,165 @@
+"""
+Revy koordinat işi — İzmir konut ilanlarını koordinatlarıyla izmir_ilan_koordinat tablosuna yazar.
+
+01.12.2026 — Meltem: emsal, muhit araması (Google Maps linki + 300/600 m) ve
+"İzmir'in değerli bölgeleri" ısı haritası için. Revy Excel'inde koordinat yok;
+ilan listesi JSON'u (/app/portfoy/ilanlar/ajax) sayfa sayfa (20'şer) okunur.
+Revy'yi yormamak için istekler arasında 1–1,6 sn beklenir.
+
+Ortam değişkenleri:
+  ILCE_IDS    Revy district_id listesi, virgülle (Balçova = 488, Bornova = 493)
+  SEKMELER    "aktif", "arsiv" ya da "aktif,arsiv" (varsayılan: ikisi)
+  ARSIV_AY    Arşivde kaç ay geriye gidilsin (varsayılan 12)
+  MAX_SAYFA   Sekme başına en fazla sayfa (varsayılan 1500, güvenlik sınırı)
+"""
+import os
+import random
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+for p in (ROOT_DIR, ROOT_DIR / "core"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from revy_sync import ayarlari_oku, get_supabase  # noqa: E402
+from core.revy_pazar_cek import selenium_cookie_al, session_olustur  # noqa: E402
+
+REVY = "https://revy.com.tr"
+ILCE_IDS = [x.strip() for x in os.environ.get("ILCE_IDS", "488").split(",") if x.strip()]
+SEKMELER = [x.strip() for x in os.environ.get("SEKMELER", "aktif,arsiv").split(",") if x.strip()]
+ARSIV_AY = int(os.environ.get("ARSIV_AY", "12") or 12)
+MAX_SAYFA = int(os.environ.get("MAX_SAYFA", "1500") or 1500)
+TABLO = "izmir_ilan_koordinat"
+
+
+def bekle():
+    time.sleep(random.uniform(1.0, 1.6))
+
+
+def sayi(v):
+    try:
+        return float(str(v).replace(",", ".")) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def metin(v):
+    s = (str(v).strip() if v is not None else "")
+    return s or None
+
+
+def kayit(o, ilce_id, sekme):
+    ds = o.get("dwelling_specification") or {}
+    site = (o.get("site_name") or "").strip()
+    if "belirtilmem" in site.lower():
+        site = ""
+    pc = o.get("price_changed") or {}
+    return {
+        "revy_id": str(o.get("id")),
+        "ilan_no": metin(o.get("advertisement_number")),
+        "kaynak": metin((o.get("resource") or {}).get("name")),
+        "url": metin(o.get("url")),
+        "sekme": sekme,
+        "islem": metin(o.get("transaction_type")),
+        "tur": metin((o.get("property_subtype") or {}).get("name")),
+        "oda": metin((ds.get("number_of_rooms") or {}).get("name")),
+        "m2": sayi(o.get("grossm2")),
+        "fiyat": sayi(o.get("price")),
+        "fiyat_eski": sayi("".join(ch for ch in str(pc.get("old") or "") if ch.isdigit())),
+        "kat": metin((ds.get("floor") or {}).get("name")),
+        "toplam_kat": metin((ds.get("building_total_floor") or {}).get("name")),
+        "bina_yasi": metin((ds.get("building_age") or {}).get("name")),
+        "site_ici": metin(o.get("in_site_text")),
+        "site_adi": site or None,
+        "esyali": metin(o.get("has_furniture_text")),
+        "sahip_tipi": metin((o.get("owner_type") or {}).get("name")),
+        "ofis": metin(o.get("office_name")),
+        "ilce_id": int(ilce_id),
+        "mahalle": metin(o.get("neighborhood_name")),
+        "enlem": sayi(o.get("latitude")),
+        "boylam": sayi(o.get("longitude")),
+        "baslangic": metin(o.get("advertisement_start_date")),
+        "bitis": metin(o.get("advertisement_end_date")),
+        "guncelleme": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def sekme_oku(session, headers, supa, ilce_id, sekme):
+    params = {
+        "export": "0", "save": "false", "city_id": "41",
+        "district_id[]": ilce_id, "property_type_id[]": "1",
+    }
+    if sekme == "arsiv":
+        bugun = datetime.now()
+        params.update({"tab": "archive", "advertisement_status": "suspended",
+                       "advertisement_first_date": (bugun - timedelta(days=30 * ARSIV_AY)).strftime("%Y-%m-%d"),
+                       "advertisement_last_date": bugun.strftime("%Y-%m-%d")})
+    else:
+        params.update({"area": "all"})
+    toplam, koordli, sayfa, son, tampon = 0, 0, 1, None, {}
+    while sayfa <= MAX_SAYFA:
+        params["page"] = str(sayfa)
+        try:
+            r = session.get(f"{REVY}/app/portfoy/ilanlar/ajax", params=params, headers=headers, timeout=60)
+        except Exception as e:  # ağ hatası: bir kez bekleyip yeniden dene
+            print(f"  ! sayfa {sayfa}: {e} — 20 sn sonra yeniden", flush=True)
+            time.sleep(20)
+            continue
+        if r.status_code in (401, 419) or "/giris" in r.url:
+            raise PermissionError("Revy oturumu düştü")
+        if r.status_code == 429:
+            print("  ! Revy yavaşla dedi (429) — 2 dk bekleniyor", flush=True)
+            time.sleep(120)
+            continue
+        try:
+            j = r.json()
+        except ValueError:
+            print(f"  ! sayfa {sayfa}: JSON değil ({r.status_code}) — sekme bırakıldı", flush=True)
+            break
+        veri = [o for o in (j.get("data") or []) if isinstance(o, dict) and o.get("id")]
+        meta = j.get("meta") or {}
+        son = meta.get("last_page") or son
+        if sayfa == 1:
+            print(f"  ilçe {ilce_id} · {sekme}: toplam {meta.get('total')} ilan · {son} sayfa", flush=True)
+        for o in veri:
+            k = kayit(o, ilce_id, sekme)
+            tampon[k["revy_id"]] = k
+        if len(tampon) >= 200 or not veri or (son and sayfa >= son):
+            if tampon:
+                supa.table(TABLO).upsert(list(tampon.values()), on_conflict="revy_id").execute()
+                toplam += len(tampon)
+                koordli += sum(1 for x in tampon.values() if x["enlem"] is not None)
+                tampon = {}
+            if sayfa % 50 == 0 or not veri or (son and sayfa >= son):
+                print(f"    … sayfa {sayfa}/{son} · yazılan {toplam} · koordinatlı {koordli}", flush=True)
+        if not veri or (son and sayfa >= son):
+            break
+        sayfa += 1
+        bekle()
+    return toplam, koordli
+
+
+def main():
+    ayarlar = ayarlari_oku()
+    supa = get_supabase()
+    cookies = selenium_cookie_al(
+        ayarlar.get("revy1_kullanici"), ayarlar.get("revy1_sifre"),
+        ayarlar.get("revy_giris_url", REVY), headless=True, progress_cb=lambda m: print(m, flush=True),
+    )
+    session, headers = session_olustur(cookies)
+    bas = time.time()
+    genel = [0, 0]
+    for ilce in ILCE_IDS:
+        for sekme in SEKMELER:
+            t, k = sekme_oku(session, headers, supa, ilce, sekme)
+            genel[0] += t
+            genel[1] += k
+    dk = (time.time() - bas) / 60
+    print(f"\n✅ Bitti · {genel[0]} ilan yazıldı · koordinatlı {genel[1]} · {dk:.1f} dk", flush=True)
+
+
+if __name__ == "__main__":
+    main()
