@@ -15,13 +15,17 @@ on:
         required: false
         default: '493'
       mahalle_id:
-        description: 'Revy mahalle id (Kazımdirik = 36673), virgülle birden fazla'
+        description: 'Revy mahalle id, virgülle birden fazla; boş = tüm ilçe'
         required: false
         default: '36673'
       yaricap_m:
         description: 'Yarıçap (metre)'
         required: false
         default: '300'
+      mulk_tipi:
+        description: 'konut ya da arsa (tarla/arsa/zeytinlik)'
+        required: false
+        default: 'konut'
       max_sayfa:
         description: 'Sekme başına en fazla sayfa'
         required: false
@@ -65,6 +69,7 @@ jobs:
           MAHALLE_ID: ${{ github.event.inputs.mahalle_id }}
           YARICAP_M: ${{ github.event.inputs.yaricap_m }}
           MAX_SAYFA: ${{ github.event.inputs.max_sayfa }}
+          MULK: ${{ github.event.inputs.mulk_tipi }}
           REVY_GIRIS_URL: ${{ secrets.REVY_GIRIS_URL }}
           REVY1_KULLANICI: ${{ secrets.REVY1_KULLANICI }}
           REVY1_SIFRE: ${{ secrets.REVY1_SIFRE }}
