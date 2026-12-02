@@ -45,6 +45,11 @@ MULK = (os.environ.get("MULK") or "konut").strip().lower()
 MULK_ID = {"konut": "1", "ticari": "2", "arsa": "3"}.get(MULK, "1")
 MAX_SAYFA = int(os.environ.get("MAX_SAYFA", "60") or 60)
 MERKEZ = (os.environ.get("MERKEZ_ILAN") or "").strip()
+# İlan yoksa: merkez koordinat (+ m², tür, fiyat) elle verilir — ör. TKGM parsel sorgudan (02.12.2026)
+MERKEZ_KOORD = (os.environ.get("MERKEZ_KOORD") or "").replace(" ", "")
+MERKEZ_M2 = float((os.environ.get("MERKEZ_M2") or "0").replace(".", "").replace(",", ".") or 0)
+MERKEZ_TUR = (os.environ.get("MERKEZ_TUR") or "").strip()
+MERKEZ_FIYAT = float((os.environ.get("MERKEZ_FIYAT") or "0").replace(".", "").replace(",", ".") or 0)
 YARICAP = float(os.environ.get("YARICAP_M", "300") or 300)
 AY = int(os.environ.get("AY", "12") or 12)
 
@@ -157,6 +162,12 @@ def mesafe(a1, b1, a2, b2):
 
 def ozet(rows):
     m = next((x for x in rows if MERKEZ and (MERKEZ in str(x["ilan_no"]) or MERKEZ in str(x["url"]))), None)
+    if not m and MERKEZ_KOORD:
+        la, lo = (float(v) for v in MERKEZ_KOORD.split(",")[:2])
+        m = {"baslik": f"Elle verilen konum ({MERKEZ_TUR or 'tür belirtilmedi'})", "enlem": la, "boylam": lo,
+             "m2": MERKEZ_M2 or None, "tur": MERKEZ_TUR or None, "fiyat": MERKEZ_FIYAT or None,
+             "oda": None, "bina_yasi": None, "site_adi": "", "site_ici": None, "kat": None, "toplam_kat": None,
+             "imar": None, "islem": "sale", "ilan_no": "-", "url": ""}
     if not m:
         print(f"\n⚠️ Merkez ilan ({MERKEZ}) bu mahallenin listesinde bulunamadı.", flush=True)
         return
@@ -166,8 +177,8 @@ def ozet(rows):
     sinir = datetime.now() - timedelta(days=30 * AY)
     tanim = (f"{m['tur']} · " if MULK == "arsa" else f"{m['oda']} · ") + f"{m['m2']} m² · " + \
         ("" if MULK == "arsa" else f"yaş {m['bina_yasi']} · site: {m['site_adi'] or m['site_ici']} · ")
-    print(f"\n🎯 Merkez: {m['baslik']}\n   {tanim}{m['fiyat']:,.0f} TL · {m['fiyat']/m['m2']:,.0f} TL/m² · "
-          f"({m['enlem']}, {m['boylam']})", flush=True)
+    fiy = f"{m['fiyat']:,.0f} TL · {m['fiyat']/m['m2']:,.0f} TL/m² · " if m.get("fiyat") and m.get("m2") else "fiyat yok · "
+    print(f"\n🎯 Merkez: {m['baslik']}\n   {tanim}{fiy}({m['enlem']}, {m['boylam']})", flush=True)
 
     # Koordinat kalitesi: aynı noktada kaç ilan var?
     nokta = {}
@@ -283,6 +294,8 @@ def ozet_arsa(m, yakin):
         x["bant"] = buyukluk_bandi(x["m2"])
     print(f"   merkez: tür {m['tur']} · büyüklük bandı {m['bant']} · imar {m.get('imar') or '—'}", flush=True)
     satis = [x for x in yakin if x["islem"] == "sale"]
+    mb = (m["fiyat"] / m["m2"]) if m.get("fiyat") and m.get("m2") else None
+    fk = lambda med: f" · merkez {100*(mb/med-1):+.0f}%" if mb else ""
     SEV = [("tüm arsa/tarla", lambda x: True),
            ("aynı tür", lambda x: x["tur"] == m["tur"]),
            ("+ büyüklük bandı", lambda x: x["tur"] == m["tur"] and x["bant"] == m["bant"])]
@@ -297,16 +310,16 @@ def ozet_arsa(m, yakin):
         q = statistics.quantiles(b, n=4) if len(b) >= 4 else [b[0], statistics.median(b), b[-1]]
         med = statistics.median(b)
         print(f"   {ad:<22} {len(g):>3} ilan · medyan {med:>8,.0f} TL/m² · çeyrek {q[0]:,.0f}–{q[-1]:,.0f}"
-              f" · merkez {100*(m['fiyat']/m['m2']/med-1):+.0f}%", flush=True)
+              f"{fk(med)}", flush=True)
         if len(g) >= 5:
             secilen = (ad, g, med, q)
     if secilen:
         ad, g, med, q = secilen
         print(f"   → kullanılan seviye: {ad} ({len(g)} emsal)", flush=True)
-        print(f"\n📊 SONUÇ · {ad}: emsal medyanı {med:,.0f} TL/m² · merkez {m['fiyat']/m['m2']:,.0f} TL/m² "
-              f"({100*(m['fiyat']/m['m2']/med-1):+.0f}%)", flush=True)
-        print(f"💰 Merkezin {m['m2']:,.0f} m²'si için emsal değeri ≈ {med*m['m2']:,.0f} TL "
-              f"(çeyrek aralığı {q[0]*m['m2']:,.0f} – {q[-1]*m['m2']:,.0f} TL) · ilan fiyatı {m['fiyat']:,.0f} TL", flush=True)
+        print(f"\n📊 SONUÇ · {ad}: emsal medyanı {med:,.0f} TL/m²" + (f" · merkez {mb:,.0f} TL/m² ({100*(mb/med-1):+.0f}%)" if mb else ""), flush=True)
+        if m.get("m2"):
+            print(f"💰 {m['m2']:,.0f} m² için emsal değeri ≈ {med*m['m2']:,.0f} TL "
+                  f"(çeyrek aralığı {q[0]*m['m2']:,.0f} – {q[-1]*m['m2']:,.0f} TL)" + (f" · istenen fiyat {m['fiyat']:,.0f} TL" if m.get("fiyat") else ""), flush=True)
     else:
         print("\n⚠️ 5'ten az emsal: yarıçapı büyüt ya da komşu mahalleleri ekle.", flush=True)
     print("\n🔎 En yakın 10 satılık emsal:", flush=True)
@@ -342,7 +355,7 @@ def main():
             w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
             w.writeheader()
             w.writerows(rows)
-    if MERKEZ:
+    if MERKEZ or MERKEZ_KOORD:
         ozet(rows)
 
 
