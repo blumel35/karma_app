@@ -10,6 +10,22 @@ on:
         description: 'Merkez ilan no (ör. sahibinden 1346355688)'
         required: false
         default: ''
+      merkez_koord:
+        description: 'İlan yoksa merkez koordinat: enlem,boylam (ör. 38.1912,27.1234)'
+        required: false
+        default: ''
+      merkez_m2:
+        description: 'İlan yoksa: alan m² (ör. 6250)'
+        required: false
+        default: ''
+      merkez_tur:
+        description: 'İlan yoksa: tür (ör. Tarla)'
+        required: false
+        default: ''
+      merkez_fiyat:
+        description: 'İsteğe bağlı: istenen fiyat TL'
+        required: false
+        default: ''
       ilce_id:
         description: 'Revy ilçe id (Bornova = 493)'
         required: false
@@ -70,6 +86,10 @@ jobs:
           YARICAP_M: ${{ github.event.inputs.yaricap_m }}
           MAX_SAYFA: ${{ github.event.inputs.max_sayfa }}
           MULK: ${{ github.event.inputs.mulk_tipi }}
+          MERKEZ_KOORD: ${{ github.event.inputs.merkez_koord }}
+          MERKEZ_M2: ${{ github.event.inputs.merkez_m2 }}
+          MERKEZ_TUR: ${{ github.event.inputs.merkez_tur }}
+          MERKEZ_FIYAT: ${{ github.event.inputs.merkez_fiyat }}
           REVY_GIRIS_URL: ${{ secrets.REVY_GIRIS_URL }}
           REVY1_KULLANICI: ${{ secrets.REVY1_KULLANICI }}
           REVY1_SIFRE: ${{ secrets.REVY1_SIFRE }}
