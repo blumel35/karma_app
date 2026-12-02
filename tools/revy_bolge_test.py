@@ -13,6 +13,9 @@ Ortam değişkenleri:
   MERKEZ_ILAN    portal ilan no (ör. 1346355688) — boşsa sadece CSV
   YARICAP_M      varsayılan 300
   AY             emsal penceresi, ay (varsayılan 12)
+  MULK           "konut" (varsayılan) ya da "arsa" (tarla/arsa/zeytinlik…; 02.12.2026)
+                 Arsa modunda emsal: aynı alt tür + benzer büyüklük bandı; oda/yaş/kat yok.
+  MAHALLE_ID boş bırakılırsa bütün ilçe okunur (arsa için uygun; MAX_SAYFA'yı artır).
 
 Çıktı: bolge_ilanlar.csv (ve merkez verilirse bolge_emsal.csv)
 """
@@ -37,7 +40,9 @@ from core.revy_pazar_cek import selenium_cookie_al, session_olustur  # noqa: E40
 
 REVY = "https://revy.com.tr"
 ILCE_ID = os.environ.get("ILCE_ID", "493").strip()
-MAHALLE_IDS = [x.strip() for x in os.environ.get("MAHALLE_ID", "36673").split(",") if x.strip()]
+MAHALLE_IDS = [x.strip() for x in os.environ.get("MAHALLE_ID", "36673").split(",") if x.strip()] or [None]
+MULK = (os.environ.get("MULK") or "konut").strip().lower()
+MULK_ID = {"konut": "1", "ticari": "2", "arsa": "3"}.get(MULK, "1")
 MAX_SAYFA = int(os.environ.get("MAX_SAYFA", "60") or 60)
 MERKEZ = (os.environ.get("MERKEZ_ILAN") or "").strip()
 YARICAP = float(os.environ.get("YARICAP_M", "300") or 300)
@@ -64,6 +69,19 @@ def tarih(s):
     return None
 
 
+def imar_oku(o):
+    """Arsa ilanlarında imar durumu (Revy JSON'unda alan adı kesin değil; bulunursa)."""
+    for anahtar in ("land_specification", "land", "zoning", "zoning_status", "imar_durumu"):
+        v = o.get(anahtar)
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if "zon" in k or "imar" in k:
+                    return x.get("name") if isinstance(x, dict) else str(x)
+        elif isinstance(v, str) and v:
+            return v
+    return None
+
+
 def satir(o, sekme):
     ds = o.get("dwelling_specification") or {}
     pc = o.get("price_changed") or {}
@@ -73,7 +91,7 @@ def satir(o, sekme):
     return {
         "revy_id": o.get("id"), "sekme": sekme,
         "islem": o.get("transaction_type"), "durum": o.get("advertisement_status_text"),
-        "fiyat": sayi(o.get("price")), "m2": sayi(o.get("grossm2")),
+        "fiyat": sayi(o.get("price")), "m2": sayi(o.get("grossm2") or o.get("netm2") or o.get("m2") or o.get("area")),
         "oda": (ds.get("number_of_rooms") or {}).get("name"),
         "kat": (ds.get("floor") or {}).get("name"),
         "toplam_kat": (ds.get("building_total_floor") or {}).get("name"),
@@ -88,15 +106,18 @@ def satir(o, sekme):
         "fiyat_eski": pc.get("old"), "fiyat_degisim_tarih": pc.get("date"),
         "enlem": sayi(o.get("latitude")), "boylam": sayi(o.get("longitude")),
         "url": o.get("url"), "revy_url": o.get("detail_url"),
+        "imar": imar_oku(o),
+        "ekstra_anahtarlar": ",".join(sorted(k for k in o.keys() if "land" in k or "zon" in k or "imar" in k)),
     }
 
 
 def oku(session, headers, mahalle_id, arsiv):
     params = {
         "export": "0", "save": "false", "city_id": "41",
-        "district_id[]": ILCE_ID, "neighborhood_id[]": mahalle_id,
-        "property_type_id[]": "1", "per_page": "100",
+        "district_id[]": ILCE_ID, "property_type_id[]": MULK_ID, "per_page": "100",
     }
+    if mahalle_id:
+        params["neighborhood_id[]"] = mahalle_id
     if arsiv:
         params.update({"tab": "archive", "advertisement_status": "suspended"})
     else:
@@ -116,7 +137,7 @@ def oku(session, headers, mahalle_id, arsiv):
         meta = j.get("meta") or {}
         son = meta.get("last_page") or son
         if sayfa == 1:
-            print(f"  {'arşiv' if arsiv else 'aktif'} · mahalle {mahalle_id}: toplam {meta.get('total')} · "
+            print(f"  {'arşiv' if arsiv else 'aktif'} · {MULK} · {('mahalle ' + mahalle_id) if mahalle_id else 'tüm ilçe ' + ILCE_ID}: toplam {meta.get('total')} · "
                   f"sayfa başı {meta.get('per_page')} · {son} sayfa", flush=True)
         out += [satir(o, "arsiv" if arsiv else "aktif") for o in veri if isinstance(o, dict)]
         if not veri or (son and sayfa >= son):
@@ -143,8 +164,10 @@ def ozet(rows):
         print("\n⚠️ Merkez ilanın koordinatı yok.", flush=True)
         return
     sinir = datetime.now() - timedelta(days=30 * AY)
-    print(f"\n🎯 Merkez: {m['baslik']}\n   {m['oda']} · {m['m2']} m² · yaş {m['bina_yasi']} · site: {m['site_adi'] or m['site_ici']} · "
-          f"{m['fiyat']:,.0f} TL · {m['fiyat']/m['m2']:,.0f} TL/m² · ({m['enlem']}, {m['boylam']})", flush=True)
+    tanim = (f"{m['tur']} · " if MULK == "arsa" else f"{m['oda']} · ") + f"{m['m2']} m² · " + \
+        ("" if MULK == "arsa" else f"yaş {m['bina_yasi']} · site: {m['site_adi'] or m['site_ici']} · ")
+    print(f"\n🎯 Merkez: {m['baslik']}\n   {tanim}{m['fiyat']:,.0f} TL · {m['fiyat']/m['m2']:,.0f} TL/m² · "
+          f"({m['enlem']}, {m['boylam']})", flush=True)
 
     # Koordinat kalitesi: aynı noktada kaç ilan var?
     nokta = {}
@@ -169,6 +192,9 @@ def ozet(rows):
         x["mesafe_m"] = round(d)
         x["birim"] = x["fiyat"] / x["m2"]
         yakin.append(x)
+
+    if MULK == "arsa":
+        return ozet_arsa(m, yakin)
 
     def yas_bant(v):
         n = [int(t) for t in re.findall(r"\d+", str(v or ""))]
@@ -238,6 +264,55 @@ def ozet(rows):
         kira = statistics.median([x["birim"] for x in g]) * m["m2"]
         print(f"💰 Tahmini kira ≈ {kira:,.0f} TL/ay ({ad}, {len(g)} emsal) · amortisman ≈ {m['fiyat']/(kira*12):.1f} yıl", flush=True)
 
+    with open("bolge_emsal.csv", "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=list(yakin[0].keys()) if yakin else ["bos"])
+        w.writeheader()
+        for x in sorted(yakin, key=lambda t: t["mesafe_m"]):
+            w.writerow(x)
+
+
+def buyukluk_bandi(m2):
+    if not m2:
+        return "?"
+    return "<2 bin m²" if m2 < 2000 else "2–10 bin m²" if m2 < 10000 else "10–50 bin m²" if m2 < 50000 else "50 bin m²+"
+
+
+def ozet_arsa(m, yakin):
+    """Arsa/tarla emsali: aynı alt tür, sonra + benzer büyüklük bandı. Kira yok."""
+    for x in yakin + [m]:
+        x["bant"] = buyukluk_bandi(x["m2"])
+    print(f"   merkez: tür {m['tur']} · büyüklük bandı {m['bant']} · imar {m.get('imar') or '—'}", flush=True)
+    satis = [x for x in yakin if x["islem"] == "sale"]
+    SEV = [("tüm arsa/tarla", lambda x: True),
+           ("aynı tür", lambda x: x["tur"] == m["tur"]),
+           ("+ büyüklük bandı", lambda x: x["tur"] == m["tur"] and x["bant"] == m["bant"])]
+    print(f"\nSATILIK · {YARICAP:.0f} m · son {AY} ay", flush=True)
+    secilen = None
+    for ad, kosul in SEV:
+        g = [x for x in satis if kosul(x)]
+        if not g:
+            print(f"   {ad:<22} emsal yok", flush=True)
+            continue
+        b = sorted(x["birim"] for x in g)
+        q = statistics.quantiles(b, n=4) if len(b) >= 4 else [b[0], statistics.median(b), b[-1]]
+        med = statistics.median(b)
+        print(f"   {ad:<22} {len(g):>3} ilan · medyan {med:>8,.0f} TL/m² · çeyrek {q[0]:,.0f}–{q[-1]:,.0f}"
+              f" · merkez {100*(m['fiyat']/m['m2']/med-1):+.0f}%", flush=True)
+        if len(g) >= 5:
+            secilen = (ad, g, med, q)
+    if secilen:
+        ad, g, med, q = secilen
+        print(f"   → kullanılan seviye: {ad} ({len(g)} emsal)", flush=True)
+        print(f"\n📊 SONUÇ · {ad}: emsal medyanı {med:,.0f} TL/m² · merkez {m['fiyat']/m['m2']:,.0f} TL/m² "
+              f"({100*(m['fiyat']/m['m2']/med-1):+.0f}%)", flush=True)
+        print(f"💰 Merkezin {m['m2']:,.0f} m²'si için emsal değeri ≈ {med*m['m2']:,.0f} TL "
+              f"(çeyrek aralığı {q[0]*m['m2']:,.0f} – {q[-1]*m['m2']:,.0f} TL) · ilan fiyatı {m['fiyat']:,.0f} TL", flush=True)
+    else:
+        print("\n⚠️ 5'ten az emsal: yarıçapı büyüt ya da komşu mahalleleri ekle.", flush=True)
+    print("\n🔎 En yakın 10 satılık emsal:", flush=True)
+    for x in sorted(satis, key=lambda t: t["mesafe_m"])[:10]:
+        print(f"   {x['mesafe_m']:>5} m · {x['tur'] or '?':<12} · {x['m2']:>9,.0f} m² · {x['fiyat']:>13,.0f} TL · "
+              f"{x['birim']:>7,.0f} TL/m² · {x['sekme']} · {x['ilan_no']}", flush=True)
     with open("bolge_emsal.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=list(yakin[0].keys()) if yakin else ["bos"])
         w.writeheader()
