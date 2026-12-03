@@ -1,0 +1,53 @@
+name: TKGM · Satış Adetleri
+
+# 03.12.2026 — TKGM Parsel Sorgu Analiz verisini (parsel koordinatı + yıllık
+# satış adedi) tkgm_satis tablosuna yazar (tools/tkgm_satis_job.py).
+# Yalnızca elle çalıştırılır; ilçe ve yıl başına tek istek.
+on:
+  workflow_dispatch:
+    inputs:
+      tkgm_ilce_ids:
+        description: 'TKGM ilçe id, virgülle (Balçova 537, Bornova 541, Karşıyaka 550, Konak 554)'
+        required: false
+        default: '537,541'
+      yillar:
+        description: 'Yıllar, virgülle'
+        required: false
+        default: '2024,2025,2026'
+      analiz_tip:
+        description: 'Analiz tipi (4 = Bağımsız Bölüm Satış)'
+        required: false
+        default: '4'
+
+jobs:
+  tkgm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Bağımlılıkları kur
+        run: |
+          pip install --upgrade pip
+          pip install supabase requests streamlit
+      - name: Supabase secrets dosyasını oluştur
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          mkdir -p .streamlit
+          cat > .streamlit/secrets.toml <<TOML
+          [supabase]
+          url = "$SUPABASE_URL"
+          secret_key = "$SUPABASE_SECRET_KEY"
+          TOML
+      - name: TKGM satışlarını oku ve yaz
+        env:
+          TKGM_ILCE_IDS: ${{ github.event.inputs.tkgm_ilce_ids }}
+          YILLAR: ${{ github.event.inputs.yillar }}
+          ANALIZ_TIP: ${{ github.event.inputs.analiz_tip }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python tools/tkgm_satis_job.py
