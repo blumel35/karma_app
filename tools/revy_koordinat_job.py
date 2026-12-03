@@ -11,6 +11,13 @@ Ortam değişkenleri:
   SEKMELER    "aktif", "arsiv" ya da "aktif,arsiv" (varsayılan: ikisi)
   ARSIV_AY    Arşivde kaç ay geriye gidilsin (varsayılan 12)
   MAX_SAYFA   Sekme başına en fazla sayfa (varsayılan 1500, güvenlik sınırı)
+  ARSIV_DILIM Arşivi kaç günlük dilimlerle okusun (varsayılan 30). Revy tek sorguda
+              en fazla 10.000 ilan veriyor; dilimlerle bu sınıra takılmadan
+              tüm arşiv gelir. 0 = tek sorgu (eski davranış).
+
+03.12.2026 — Bornova arşivi tek sorguda tam 10.000 satırda kesildi (yalnızca
+Haziran–Kasım geldi). Arşiv artık tarih dilimleriyle okunuyor; bir dilim yine
+sınıra yaklaşırsa ikiye bölünüyor.
 """
 import os
 import random
@@ -32,6 +39,8 @@ ILCE_IDS = [x.strip() for x in os.environ.get("ILCE_IDS", "488").split(",") if x
 SEKMELER = [x.strip() for x in os.environ.get("SEKMELER", "aktif,arsiv").split(",") if x.strip()]
 ARSIV_AY = int(os.environ.get("ARSIV_AY", "12") or 12)
 MAX_SAYFA = int(os.environ.get("MAX_SAYFA", "1500") or 1500)
+ARSIV_DILIM = int(os.environ.get("ARSIV_DILIM", "30") or 0)
+REVY_SINIR = 10000
 TABLO = "izmir_ilan_koordinat"
 
 
@@ -87,18 +96,64 @@ def kayit(o, ilce_id, sekme):
     }
 
 
+def toplam_sor(session, headers, params):
+    """Bir sorgunun toplam ilan sayısı (yalnızca 1. sayfa okunur)."""
+    p = dict(params, page="1")
+    for _ in range(3):
+        r = session.get(f"{REVY}/app/portfoy/ilanlar/ajax", params=p, headers=headers, timeout=60)
+        if r.status_code == 429:
+            time.sleep(120)
+            continue
+        try:
+            return int(((r.json() or {}).get("meta") or {}).get("total") or 0)
+        except ValueError:
+            return 0
+    return 0
+
+
+def arsiv_dilimleri(session, headers, temel, bas, son):
+    """[bas, son] aralığını, her parçası Revy sınırının altında kalacak şekilde böler."""
+    p = dict(temel, advertisement_first_date=bas.strftime("%Y-%m-%d"), advertisement_last_date=son.strftime("%Y-%m-%d"))
+    n = toplam_sor(session, headers, p)
+    bekle()
+    if n >= REVY_SINIR * 0.95 and (son - bas).days > 1:
+        orta = bas + (son - bas) / 2
+        print(f"    dilim {bas:%d.%m.%Y}–{son:%d.%m.%Y}: {n} ilan, sınıra yakın → ikiye bölünüyor", flush=True)
+        return arsiv_dilimleri(session, headers, temel, bas, orta) + arsiv_dilimleri(session, headers, temel, orta + timedelta(days=1), son)
+    if n >= REVY_SINIR * 0.95:
+        print(f"    ! dilim {bas:%d.%m.%Y}: tek günde {n} ilan, sınırda kalabilir", flush=True)
+    return [(p, n)] if n else []
+
+
 def sekme_oku(session, headers, supa, ilce_id, sekme):
-    params = {
+    temel = {
         "export": "0", "save": "false", "city_id": "41",
         "district_id[]": ilce_id, "property_type_id[]": "1",
     }
     if sekme == "arsiv":
         bugun = datetime.now()
-        params.update({"tab": "archive", "advertisement_status": "suspended",
-                       "advertisement_first_date": (bugun - timedelta(days=30 * ARSIV_AY)).strftime("%Y-%m-%d"),
-                       "advertisement_last_date": bugun.strftime("%Y-%m-%d")})
-    else:
-        params.update({"area": "all"})
+        temel.update({"tab": "archive", "advertisement_status": "suspended"})
+        bas = bugun - timedelta(days=30 * ARSIV_AY)
+        if ARSIV_DILIM <= 0:
+            parcalar = [(dict(temel, advertisement_first_date=bas.strftime("%Y-%m-%d"),
+                              advertisement_last_date=bugun.strftime("%Y-%m-%d")), None)]
+        else:
+            parcalar, d = [], bas
+            while d <= bugun:
+                e = min(d + timedelta(days=ARSIV_DILIM - 1), bugun)
+                parcalar += arsiv_dilimleri(session, headers, temel, d, e)
+                d = e + timedelta(days=1)
+            print(f"  ilçe {ilce_id} · arşiv: {len(parcalar)} dilim · toplam ~{sum(n or 0 for _, n in parcalar)} ilan", flush=True)
+        t = k = 0
+        for p, _ in parcalar:
+            a, b = sayfa_oku(session, headers, supa, ilce_id, sekme, p)
+            t, k = t + a, k + b
+        return t, k
+    return sayfa_oku(session, headers, supa, ilce_id, sekme, dict(temel, area="all"))
+
+
+def sayfa_oku(session, headers, supa, ilce_id, sekme, params):
+    params = dict(params)
     toplam, koordli, sayfa, son, tampon = 0, 0, 1, None, {}
     while sayfa <= MAX_SAYFA:
         params["page"] = str(sayfa)
@@ -123,7 +178,10 @@ def sekme_oku(session, headers, supa, ilce_id, sekme):
         meta = j.get("meta") or {}
         son = meta.get("last_page") or son
         if sayfa == 1:
-            print(f"  ilçe {ilce_id} · {sekme}: toplam {meta.get('total')} ilan · {son} sayfa", flush=True)
+            dilim = f" ({params.get('advertisement_first_date')} – {params.get('advertisement_last_date')})" if sekme == "arsiv" else ""
+            print(f"  ilçe {ilce_id} · {sekme}{dilim}: toplam {meta.get('total')} ilan · {son} sayfa", flush=True)
+            if (meta.get("total") or 0) >= REVY_SINIR:
+                print(f"  ! {REVY_SINIR} sınırına takıldı — bu sorgunun bir kısmı gelmeyecek", flush=True)
         for o in veri:
             k = kayit(o, ilce_id, sekme)
             tampon[k["revy_id"]] = k
