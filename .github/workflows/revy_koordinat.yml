@@ -18,6 +18,10 @@ on:
         description: 'Arşivde kaç ay geriye'
         required: false
         default: '12'
+      arsiv_dilim:
+        description: 'Arşiv kaç günlük dilimlerle okunsun (10.000 sınırı için; 0 = tek sorgu)'
+        required: false
+        default: '30'
 
 concurrency:
   group: revy-detay
@@ -55,6 +59,7 @@ jobs:
           ILCE_IDS: ${{ github.event.inputs.ilce_ids }}
           SEKMELER: ${{ github.event.inputs.sekmeler }}
           ARSIV_AY: ${{ github.event.inputs.arsiv_ay }}
+          ARSIV_DILIM: ${{ github.event.inputs.arsiv_dilim }}
           REVY_GIRIS_URL: ${{ secrets.REVY_GIRIS_URL }}
           REVY1_KULLANICI: ${{ secrets.REVY1_KULLANICI }}
           REVY1_SIFRE: ${{ secrets.REVY1_SIFRE }}
