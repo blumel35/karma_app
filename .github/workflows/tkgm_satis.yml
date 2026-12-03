@@ -31,7 +31,7 @@ jobs:
       - name: Bağımlılıkları kur
         run: |
           pip install --upgrade pip
-          pip install supabase requests streamlit
+          pip install selenium pandas openpyxl supabase python-dateutil requests streamlit beautifulsoup4
       - name: Supabase secrets dosyasını oluştur
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
