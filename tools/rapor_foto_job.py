@@ -13,6 +13,7 @@ Ortam değişkenleri:
 import os
 import sys
 import time
+from urllib.parse import urlparse
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -58,6 +59,32 @@ def fotolari_oku(session, headers, h):
     return (d or {}).get("fotolar") or []
 
 
+KOVA = "rapor-foto"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+
+
+def kapak_sakla(supa, h, foto):
+    """Kapak fotoğrafını indirip Supabase Storage'a koyar (bazı portallar başka siteden
+    gösterilen fotoğrafı engelliyor). Başarısız olursa None döner, orijinal link kalır."""
+    import requests
+    ilan_url = h.get("url") or ""
+    kok = f"{urlparse(ilan_url).scheme}://{urlparse(ilan_url).netloc}/" if ilan_url.startswith("http") else ""
+    try:
+        r = requests.get(foto, headers={"User-Agent": UA, "Referer": kok or foto,
+                                        "Accept": "image/avif,image/webp,image/*,*/*;q=0.8"}, timeout=20)
+        tur = (r.headers.get("content-type") or "").split(";")[0]
+        if r.status_code != 200 or not tur.startswith("image/") or len(r.content) < 2000:
+            print(f"   foto indirilemedi #{h.get('ilan_no')}: {r.status_code} {tur}", flush=True)
+            return None
+        uz = {"image/png": "png", "image/webp": "webp", "image/avif": "avif"}.get(tur, "jpg")
+        yol = f"{h['revy_id']}.{uz}"
+        supa.storage.from_(KOVA).upload(yol, r.content, {"content-type": tur, "upsert": "true"})
+        return supa.storage.from_(KOVA).get_public_url(yol).rstrip("?")
+    except Exception as e:  # noqa: BLE001
+        print(f"   foto saklanamadı #{h.get('ilan_no')}: {e}", flush=True)
+        return None
+
+
 def main():
     if not ILAN_NO:
         print("❌ ILAN_NO verilmedi", flush=True)
@@ -89,7 +116,12 @@ def main():
             print(f"⚠️ #{h.get('ilan_no')}: {e}", flush=True)
             bekle(2, 4)
             continue
-        supa.table("zr_rapor_foto").upsert({"revy_id": h["revy_id"], "ilan_no": h.get("ilan_no"), "fotolar": fotolar[:1],
+        kapak = fotolar[:1]
+        if kapak:
+            sakli = kapak_sakla(supa, h, kapak[0])
+            if sakli:
+                kapak = [sakli, kapak[0]]
+        supa.table("zr_rapor_foto").upsert({"revy_id": h["revy_id"], "ilan_no": h.get("ilan_no"), "fotolar": kapak,
                                             "okunma": simdi, "hata": None if fotolar else "fotoğraf yok"},
                                            on_conflict="revy_id").execute()
         tamam += bool(fotolar)
