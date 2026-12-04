@@ -1,0 +1,59 @@
+name: LAB · Rapor Emsal Fotoğrafları
+
+# 04.12.2026 — Deneysel müşteri raporu (/lab/rapor/) için: verilen ilanın
+# emsallerinin fotoğraflarını Revy'den okuyup zr_rapor_foto tablosuna yazar
+# (tools/rapor_foto_job.py). Yalnızca elle çalıştırılır.
+on:
+  workflow_dispatch:
+    inputs:
+      ilan_no:
+        description: 'Rapor hazırlanacak ilanın portal numarası'
+        required: true
+      yenile:
+        description: 'Daha önce okunanları da yeniden oku (1 = evet)'
+        required: false
+        default: '0'
+
+concurrency:
+  group: revy-detay
+  cancel-in-progress: false
+
+jobs:
+  rapor-foto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Chrome kur
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+      - name: Bağımlılıkları kur
+        run: |
+          pip install --upgrade pip
+          pip install selenium pandas openpyxl supabase python-dateutil requests streamlit beautifulsoup4
+      - name: Supabase secrets dosyasını oluştur
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          mkdir -p .streamlit
+          cat > .streamlit/secrets.toml <<TOML
+          [supabase]
+          url = "$SUPABASE_URL"
+          secret_key = "$SUPABASE_SECRET_KEY"
+          TOML
+      - name: Emsal fotoğraflarını oku
+        env:
+          ILAN_NO: ${{ github.event.inputs.ilan_no }}
+          YENILE: ${{ github.event.inputs.yenile }}
+          REVY_GIRIS_URL: ${{ secrets.REVY_GIRIS_URL }}
+          REVY1_KULLANICI: ${{ secrets.REVY1_KULLANICI }}
+          REVY1_SIFRE: ${{ secrets.REVY1_SIFRE }}
+          REVY1_OFIS_AKTIF_URL: ${{ secrets.REVY1_OFIS_AKTIF_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python tools/rapor_foto_job.py
