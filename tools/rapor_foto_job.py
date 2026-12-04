@@ -89,7 +89,7 @@ def main():
             print(f"⚠️ #{h.get('ilan_no')}: {e}", flush=True)
             bekle(2, 4)
             continue
-        supa.table("zr_rapor_foto").upsert({"revy_id": h["revy_id"], "ilan_no": h.get("ilan_no"), "fotolar": fotolar[:12],
+        supa.table("zr_rapor_foto").upsert({"revy_id": h["revy_id"], "ilan_no": h.get("ilan_no"), "fotolar": fotolar[:1],
                                             "okunma": simdi, "hata": None if fotolar else "fotoğraf yok"},
                                            on_conflict="revy_id").execute()
         tamam += bool(fotolar)
