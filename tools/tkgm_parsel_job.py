@@ -1,0 +1,222 @@
+"""
+TKGM parsel künyesi işi — satış verisindeki (tkgm_satis) parsellerin ada/parsel,
+nitelik ve Bina/BB listesini (bina sayısı, bağımsız bölüm sayısı, kat mülkiyeti /
+kat irtifakı) tkgm_parsel tablosuna yazar.
+
+05.12.2026 — Meltem: site bazında satışları doğrulamak için (satış ÷ BB = devir oranı).
+Batıçim'de 22 BB'ye 28 satış yazılmıştı; bu tablo bu tür hataları yakalar.
+
+İki istek:
+  1) parsel künyesi: /api/parsel/{enlem}/{boylam}/   (TKGM bu servisi günde ~250 sorguyla sınırlıyor)
+  2) bina listesi:   /api/parsel/blok/{mahalleId}/{ada}/{parsel}
+Günlük sınıra takılmamak için önce site ölçeğindeki parseller (yılda MIN_SATIS+ satış) çekilir,
+GUNLUK_LIMIT dolunca iş durur; ertesi gün tekrar çalıştırınca kaldığı yerden devam eder.
+
+Ortam değişkenleri:
+  TKGM_ILCE_IDS  virgülle (Bornova 541)
+  MIN_SATIS      bir yılda en az bu kadar satışı olan parseller (varsayılan 5)
+  GUNLUK_LIMIT   bu çalıştırmada en fazla kaç parsel (varsayılan 200)
+  YENILE         1 ise daha önce çekilenleri de yeniden çeker
+"""
+import os
+import sys
+import time
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+import requests
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+for p in (ROOT_DIR, ROOT_DIR / "core"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from revy_sync import get_supabase  # noqa: E402
+
+API = "https://cbsapi.tkgm.gov.tr/megsiswebapi.v3.1/api"
+HEADERS = {
+    "Origin": "https://parselsorgu.tkgm.gov.tr",
+    "Referer": "https://parselsorgu.tkgm.gov.tr/",
+    "Accept": "application/json",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36",
+}
+ILCELER = [int(x) for x in os.environ.get("TKGM_ILCE_IDS", "541").split(",") if x.strip()]
+MIN_SATIS = int(os.environ.get("MIN_SATIS", "5") or 5)
+GUNLUK_LIMIT = int(os.environ.get("GUNLUK_LIMIT", "200") or 200)
+YENILE = os.environ.get("YENILE", "") in ("1", "true", "evet")
+BEKLE = 1.5
+ORNEK_YAZ = 2   # ilk birkaç yanıtı loga yaz (alan adlarını görmek için)
+
+
+class Sinir(Exception):
+    pass
+
+
+def getir(url):
+    for deneme in range(3):
+        r = requests.get(url, headers=HEADERS, timeout=60)
+        if r.status_code == 200:
+            try:
+                return r.json()
+            except ValueError:
+                raise RuntimeError(f"JSON değil: {r.text[:150]!r}")
+        metin = r.text[:200]
+        if r.status_code == 429 or "limit" in metin.lower() or "sınır" in metin.lower():
+            raise Sinir(f"HTTP {r.status_code}: {metin!r}")
+        if r.status_code in (400, 404):
+            raise RuntimeError(f"HTTP {r.status_code}: {metin!r}")
+        time.sleep(10 * (deneme + 1))
+    raise RuntimeError(f"HTTP {r.status_code}: {r.text[:150]!r}")
+
+
+def anahtar(d, *adaylar):
+    """Büyük/küçük harf ve alt çizgi farkını yok sayarak sözlükte anahtar arar."""
+    if not isinstance(d, dict):
+        return None
+    norm = {k.lower().replace("_", ""): v for k, v in d.items()}
+    for a in adaylar:
+        if a in norm and norm[a] not in (None, ""):
+            return norm[a]
+    return None
+
+
+def ozellikler(j):
+    """GeoJSON Feature / FeatureCollection / düz sözlük → properties sözlüğü."""
+    if isinstance(j, list) and j:
+        j = j[0]
+    if isinstance(j, dict):
+        if j.get("type") == "FeatureCollection" and j.get("features"):
+            j = j["features"][0]
+        if isinstance(j.get("properties"), dict):
+            return j["properties"]
+    return j if isinstance(j, dict) else {}
+
+
+def binalar(j):
+    """Bina/BB listesi: içinde sözlük olan ilk listeyi bulur."""
+    if isinstance(j, list):
+        if j and isinstance(j[0], dict):
+            return j
+        for x in j:
+            r = binalar(x)
+            if r:
+                return r
+    elif isinstance(j, dict):
+        for v in j.values():
+            r = binalar(v)
+            if r:
+                return r
+    return []
+
+
+def bb_ozet(liste):
+    toplam = irtifak = mulkiyet = 0
+    for b in liste:
+        adet = anahtar(b, "bagimsizbolumadet", "bagimsizbolumsayisi", "bbadet", "bbsayisi", "adet", "sayi")
+        try:
+            adet = int(adet or 0)
+        except (TypeError, ValueError):
+            adet = 0
+        nit = str(anahtar(b, "binanitelik", "nitelik", "binanitelikad", "tip") or "").replace("İ", "i").replace("I", "ı").lower()
+        toplam += adet
+        if "irtifak" in nit:
+            irtifak += adet
+        elif "mülkiyet" in nit or "mulkiyet" in nit:
+            mulkiyet += adet
+    return toplam, mulkiyet, irtifak
+
+
+def adaylar(supa, ilce):
+    """tkgm_satis'tan parseller: yıllık en yüksek satışı MIN_SATIS ve üstü olanlar, büyükten küçüğe."""
+    yillik = defaultdict(lambda: defaultdict(int))
+    konum, ham = {}, {}
+    bas = 0
+    while True:
+        r = (supa.table("tkgm_satis").select("parsel_id,yil,sayi,enlem,boylam,ham")
+             .eq("ilce_tkgm", ilce).eq("analiz_tip", 4).range(bas, bas + 999).execute())
+        for s in r.data:
+            pid = str(s["parsel_id"])
+            yillik[pid][s["yil"]] += int(s["sayi"] or 0)
+            konum[pid] = (s["enlem"], s["boylam"])
+            ham[pid] = s.get("ham") or {}
+        if len(r.data) < 1000:
+            break
+        bas += 1000
+    liste = [(max(v.values()), pid) for pid, v in yillik.items() if max(v.values()) >= MIN_SATIS]
+    liste.sort(reverse=True)
+    return [(pid, konum[pid], ham[pid]) for _, pid in liste]
+
+
+def cekilmis(supa):
+    if YENILE:
+        return set()
+    out, bas = set(), 0
+    while True:
+        r = supa.table("tkgm_parsel").select("parsel_id,hata").range(bas, bas + 999).execute()
+        out |= {x["parsel_id"] for x in r.data if not x.get("hata")}
+        if len(r.data) < 1000:
+            return out
+        bas += 1000
+
+
+def main():
+    supa = get_supabase()
+    sayac = ornek = 0
+    for ilce in ILCELER:
+        hedef = adaylar(supa, ilce)
+        var = cekilmis(supa)
+        kalan = [h for h in hedef if h[0] not in var]
+        print(f"ilçe {ilce}: {len(hedef)} parsel (yılda ≥{MIN_SATIS} satış), {len(kalan)} tanesi çekilecek", flush=True)
+        if hedef and ornek == 0:
+            print(f"  satış kaydındaki alanlar: {sorted((hedef[0][2] or {}).keys())}", flush=True)
+        for pid, (la, lo), h in kalan:
+            if sayac >= GUNLUK_LIMIT:
+                print(f"⏸ Günlük sınır ({GUNLUK_LIMIT}) doldu; yarın tekrar çalıştır, kaldığı yerden devam eder.", flush=True)
+                print("✅ Bitti", flush=True)
+                return
+            satir = {"parsel_id": pid, "ilce_tkgm": ilce, "enlem": la, "boylam": lo,
+                     "cekildi": datetime.now(timezone.utc).isoformat(), "hata": None}
+            try:
+                mah = anahtar(h, "mahalleid")
+                ada = anahtar(h, "adano", "ada")
+                par = anahtar(h, "parselno", "parsel")
+                if not (mah and ada and par):
+                    jp = getir(f"{API}/parsel/{la}/{lo}/")
+                    sayac += 1
+                    pr = ozellikler(jp)
+                    satir["ham_parsel"] = jp
+                    if ornek < ORNEK_YAZ:
+                        print(f"  örnek parsel yanıtı alanları: {sorted(pr.keys())}", flush=True)
+                    mah = anahtar(pr, "mahalleid", "mahalleref")
+                    ada = anahtar(pr, "adano", "ada")
+                    par = anahtar(pr, "parselno", "parsel")
+                    satir["mahalle"] = anahtar(pr, "mahallead", "mahalle")
+                    satir["nitelik"] = anahtar(pr, "nitelik", "zeminnitelik")
+                satir.update({"mahalle_id": int(mah) if mah else None, "ada": str(ada) if ada else None,
+                              "parsel": str(par) if par else None})
+                if not (mah and ada and par):
+                    raise RuntimeError("mahalle/ada/parsel bulunamadı")
+                jb = getir(f"{API}/parsel/blok/{mah}/{ada}/{par}")
+                liste = binalar(jb)
+                satir["ham_blok"] = jb
+                if ornek < ORNEK_YAZ:
+                    print(f"  örnek blok yanıtı: {str(jb)[:400]}", flush=True)
+                    ornek += 1
+                toplam, mulk, irt = bb_ozet(liste)
+                satir.update({"bina_sayisi": len(liste), "bb_adet": toplam,
+                              "kat_mulkiyet_bb": mulk, "kat_irtifak_bb": irt})
+                print(f"  {pid} · {ada}/{par}: {len(liste)} bina, {toplam} BB", flush=True)
+            except Sinir as e:
+                print(f"⏸ TKGM sınırı: {e}. Yarın tekrar çalıştır.", flush=True)
+                break
+            except Exception as e:  # noqa: BLE001
+                satir["hata"] = str(e)[:300]
+                print(f"  ! {pid}: {satir['hata']}", flush=True)
+            supa.table("tkgm_parsel").upsert(satir).execute()
+            time.sleep(BEKLE)
+    print("✅ Bitti", flush=True)
+
+
+if __name__ == "__main__":
+    main()
