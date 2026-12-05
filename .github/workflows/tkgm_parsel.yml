@@ -1,0 +1,59 @@
+name: TKGM · Parsel Bina/BB
+
+# 05.12.2026 — tkgm_satis'taki site ölçeğindeki parsellerin bina ve bağımsız bölüm
+# sayılarını tkgm_parsel tablosuna yazar (tools/tkgm_parsel_job.py).
+# TKGM günlük sorgu sınırı nedeniyle her çalıştırmada en fazla GUNLUK_LIMIT parsel;
+# tekrar çalıştırınca kaldığı yerden devam eder.
+on:
+  workflow_dispatch:
+    inputs:
+      tkgm_ilce_ids:
+        description: 'TKGM ilçe id (Bornova 541, Balçova 537, Karşıyaka 550, Konak 554)'
+        required: false
+        default: '541'
+      min_satis:
+        description: 'Yılda en az kaç satışı olan parseller'
+        required: false
+        default: '5'
+      gunluk_limit:
+        description: 'Bu çalıştırmada en fazla kaç parsel'
+        required: false
+        default: '200'
+      yenile:
+        description: '1 = daha önce çekilenleri de yenile'
+        required: false
+        default: ''
+
+jobs:
+  parsel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Bağımlılıkları kur
+        run: |
+          pip install --upgrade pip
+          pip install selenium pandas openpyxl supabase python-dateutil requests streamlit beautifulsoup4
+      - name: Supabase secrets dosyasını oluştur
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          mkdir -p .streamlit
+          cat > .streamlit/secrets.toml <<TOML
+          [supabase]
+          url = "$SUPABASE_URL"
+          secret_key = "$SUPABASE_SECRET_KEY"
+          TOML
+      - name: Parsel bina/BB bilgilerini oku ve yaz
+        env:
+          TKGM_ILCE_IDS: ${{ github.event.inputs.tkgm_ilce_ids }}
+          MIN_SATIS: ${{ github.event.inputs.min_satis }}
+          GUNLUK_LIMIT: ${{ github.event.inputs.gunluk_limit }}
+          YENILE: ${{ github.event.inputs.yenile }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python tools/tkgm_parsel_job.py
