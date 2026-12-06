@@ -113,12 +113,14 @@ def binalar(j):
 def bb_ozet(liste):
     toplam = irtifak = mulkiyet = 0
     for b in liste:
+        if isinstance(b.get("properties"), dict):   # GeoJSON Feature → properties
+            b = b["properties"]
         adet = anahtar(b, "bagimsizbolumadet", "bagimsizbolumsayisi", "bbadet", "bbsayisi", "adet", "sayi")
         try:
             adet = int(adet or 0)
         except (TypeError, ValueError):
             adet = 0
-        nit = str(anahtar(b, "binanitelik", "nitelik", "binanitelikad", "tip") or "").replace("İ", "i").replace("I", "ı").lower()
+        nit = str(anahtar(b, "zeminkmdurum", "binanitelik", "nitelik", "binanitelikad", "tip") or "").replace("İ", "i").replace("I", "ı").lower()
         toplam += adet
         if "irtifak" in nit:
             irtifak += adet
