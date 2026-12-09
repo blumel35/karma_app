@@ -7,13 +7,21 @@ ilan listesi JSON'u (/app/portfoy/ilanlar/ajax) sayfa sayfa (20'şer) okunur.
 Revy'yi yormamak için istekler arasında 1–1,6 sn beklenir.
 
 Ortam değişkenleri:
-  ILCE_IDS    Revy district_id listesi, virgülle (Balçova = 488, Bornova = 493)
+  ILCE_IDS    Revy district_id listesi, virgülle. Bayraklı 490, Balçova 488, Bornova 493, Buca 494, Çeşme 495,
+              Çiğli 496, Dikili 497, Foça 498, Gaziemir 499, Güzelbahçe 500, Karabağlar 501, Karaburun 502,
+              Karşıyaka 503, Kemalpaşa 504, Konak 507, Menderes 508, Menemen 509, Narlıdere 510,
+              Seferihisar 512, Torbalı 515, Urla 516
   SEKMELER    "aktif", "arsiv" ya da "aktif,arsiv" (varsayılan: ikisi)
   ARSIV_AY    Arşivde kaç ay geriye gidilsin (varsayılan 12)
   MAX_SAYFA   Sekme başına en fazla sayfa (varsayılan 1500, güvenlik sınırı)
   ARSIV_DILIM Arşivi kaç günlük dilimlerle okusun (varsayılan 30). Revy tek sorguda
               en fazla 10.000 ilan veriyor; dilimlerle bu sınıra takılmadan
               tüm arşiv gelir. 0 = tek sorgu (eski davranış).
+
+09.12.2026 — GUNLUK=1: günlük hafif güncelleme (ilan tarama ve yatırım tarama güncel kalsın diye).
+Yalnızca aktif sekme okunur (ilçe başına ~10–15 dk); bu okumada görünmeyen eski "aktif" kayıtlar
+yayından kalkmış sayılır (sekme = arsiv, bitis = bugün). Okuma yarıda kalırsa ya da Revy'nin
+10.000 sınırına takılırsa işaretleme yapılmaz. Sonra yatırım tarama önbelleği yenilenir.
 
 03.12.2026 — Bornova arşivi tek sorguda tam 10.000 satırda kesildi (yalnızca
 Haziran–Kasım geldi). Arşiv artık tarih dilimleriyle okunuyor; bir dilim yine
@@ -40,7 +48,10 @@ SEKMELER = [x.strip() for x in os.environ.get("SEKMELER", "aktif,arsiv").split("
 ARSIV_AY = int(os.environ.get("ARSIV_AY", "12") or 12)
 MAX_SAYFA = int(os.environ.get("MAX_SAYFA", "1500") or 1500)
 ARSIV_DILIM = int(os.environ.get("ARSIV_DILIM", "30") or 0)
+GUNLUK = os.environ.get("GUNLUK", "") in ("1", "true", "evet")
 REVY_SINIR = 10000
+SON_OKUMA = {"tamam": False, "total": None}
+AKTIF_OKUMA = {"tamam": False, "sinir": False}
 TABLO = "izmir_ilan_koordinat"
 
 
@@ -149,12 +160,25 @@ def sekme_oku(session, headers, supa, ilce_id, sekme):
             a, b = sayfa_oku(session, headers, supa, ilce_id, sekme, p)
             t, k = t + a, k + b
         return t, k
-    return sayfa_oku(session, headers, supa, ilce_id, sekme, dict(temel, area="all"))
+    # 09.12.2026 — aktif sekme satılık ve kiralık ayrı okunur: büyük ilçelerde (Buca) aktif ilan tek sorguda
+    # Revy'nin 10.000 sınırını aşabilir. AKTIF_OKUMA iki okumanın da tam olup olmadığını tutar.
+    t = k = 0
+    AKTIF_OKUMA.update({"tamam": True, "sinir": False})
+    for islem in ("sale", "rent"):
+        a, b = sayfa_oku(session, headers, supa, ilce_id, sekme, dict(temel, area="all", transaction_type=islem))
+        t, k = t + a, k + b
+        if not SON_OKUMA["tamam"]:
+            AKTIF_OKUMA["tamam"] = False
+        if (SON_OKUMA["total"] or 0) >= REVY_SINIR:
+            AKTIF_OKUMA["sinir"] = True
+    return t, k
 
 
 def sayfa_oku(session, headers, supa, ilce_id, sekme, params):
     params = dict(params)
     toplam, koordli, sayfa, son, tampon = 0, 0, 1, None, {}
+    global SON_OKUMA
+    SON_OKUMA = {"tamam": False, "total": None}
     while sayfa <= MAX_SAYFA:
         params["page"] = str(sayfa)
         try:
@@ -178,6 +202,7 @@ def sayfa_oku(session, headers, supa, ilce_id, sekme, params):
         meta = j.get("meta") or {}
         son = meta.get("last_page") or son
         if sayfa == 1:
+            SON_OKUMA["total"] = meta.get("total")
             dilim = f" ({params.get('advertisement_first_date')} – {params.get('advertisement_last_date')})" if sekme == "arsiv" else ""
             print(f"  ilçe {ilce_id} · {sekme}{dilim}: toplam {meta.get('total')} ilan · {son} sayfa", flush=True)
             if (meta.get("total") or 0) >= REVY_SINIR:
@@ -194,10 +219,34 @@ def sayfa_oku(session, headers, supa, ilce_id, sekme, params):
             if sayfa % 50 == 0 or not veri or (son and sayfa >= son):
                 print(f"    … sayfa {sayfa}/{son} · yazılan {toplam} · koordinatlı {koordli}", flush=True)
         if not veri or (son and sayfa >= son):
+            SON_OKUMA["tamam"] = True
             break
         sayfa += 1
         bekle()
     return toplam, koordli
+
+
+def gunluk_ilce(session, headers, supa, ilce):
+    """Aktif ilanları tazeler, görünmeyenleri kalkmış sayar, yatırım önbelleğini yeniler."""
+    basla = datetime.now(timezone.utc).isoformat()
+    t, k = sekme_oku(session, headers, supa, ilce, "aktif")
+    tamam, sinir = AKTIF_OKUMA["tamam"], AKTIF_OKUMA["sinir"]
+    if tamam and not sinir and t > 0:
+        r = (supa.table(TABLO).update({"sekme": "arsiv", "bitis": datetime.now().strftime("%Y-%m-%d"),
+                                       "guncelleme": datetime.now(timezone.utc).isoformat()})
+             .eq("ilce_id", int(ilce)).eq("sekme", "aktif").lt("guncelleme", basla).execute())
+        print(f"  ilçe {ilce} · yayından kalkan: {len(r.data or [])}", flush=True)
+    else:
+        print(f"  ! ilçe {ilce}: okuma tam değil (tamam={tamam}, 10.000 sınırı={sinir}) — kalkan ilan işaretlenmedi", flush=True)
+    for fn, args in (("zr_yatirim_doldur", {"p_ilce": int(ilce), "p_islem": "S"}),
+                     ("zr_yatirim_doldur", {"p_ilce": int(ilce), "p_islem": "K"}),
+                     ("zr_yatirim_aykiri", {"p_ilce": int(ilce)})):
+        try:
+            n = supa.rpc(fn, args).execute().data
+            print(f"  ilçe {ilce} · {fn}{'(' + args.get('p_islem', '') + ')' if 'p_islem' in args else ''}: {n}", flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ! ilçe {ilce} · {fn}: {str(e)[:200]}", flush=True)
+    return t, k
 
 
 def main():
@@ -211,6 +260,11 @@ def main():
     bas = time.time()
     genel = [0, 0]
     for ilce in ILCE_IDS:
+        if GUNLUK:
+            t, k = gunluk_ilce(session, headers, supa, ilce)
+            genel[0] += t
+            genel[1] += k
+            continue
         for sekme in SEKMELER:
             t, k = sekme_oku(session, headers, supa, ilce, sekme)
             genel[0] += t
