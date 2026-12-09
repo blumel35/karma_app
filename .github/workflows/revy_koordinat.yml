@@ -3,11 +3,15 @@ name: Revy · İlan Koordinatları
 # 01.12.2026 — İzmir konut ilanlarını koordinatlarıyla izmir_ilan_koordinat
 # tablosuna yazar (tools/revy_koordinat_job.py). Şimdilik yalnızca elle
 # çalıştırılır; ilk test Balçova (488).
+# 09.12.2026 — her sabah günlük hafif güncelleme (GUNLUK=1): Bornova, Balçova, Karşıyaka aktif ilanları
+# tazelenir, kalkanlar işaretlenir, yatırım tarama önbelleği yenilenir. Yeni ilçe eklenince listeye yaz.
 on:
+  schedule:
+    - cron: '23 2 * * *'   # her gün 05:23 (Türkiye saati)
   workflow_dispatch:
     inputs:
       ilce_ids:
-        description: 'Revy ilçe id, virgülle (Balçova = 488, Bornova = 493)'
+        description: 'Revy ilçe id, virgülle (Balçova 488, Bornova 493, Buca 494, Çiğli 496, Karşıyaka 503, Konak 507, Menemen 509, Torbalı 515, Urla 516 …)'
         required: false
         default: '488'
       sekmeler:
@@ -22,6 +26,10 @@ on:
         description: 'Arşiv kaç günlük dilimlerle okunsun (10.000 sınırı için; 0 = tek sorgu)'
         required: false
         default: '30'
+      gunluk:
+        description: '1 = günlük hafif güncelleme (yalnız aktif ilanlar + yatırım tarama yenileme)'
+        required: false
+        default: ''
 
 concurrency:
   group: revy-detay
@@ -56,7 +64,8 @@ jobs:
           TOML
       - name: Koordinatları oku ve yaz
         env:
-          ILCE_IDS: ${{ github.event.inputs.ilce_ids }}
+          ILCE_IDS: ${{ github.event.inputs.ilce_ids || '493,488,503' }}
+          GUNLUK: ${{ github.event_name == 'schedule' && '1' || github.event.inputs.gunluk }}
           SEKMELER: ${{ github.event.inputs.sekmeler }}
           ARSIV_AY: ${{ github.event.inputs.arsiv_ay }}
           ARSIV_DILIM: ${{ github.event.inputs.arsiv_dilim }}
