@@ -17,6 +17,11 @@ Ortam değişkenleri:
   MIN_SATIS      bir yılda en az bu kadar satışı olan parseller (varsayılan 5)
   GUNLUK_LIMIT   bu çalıştırmada en fazla kaç parsel (varsayılan 200)
   YENILE         1 ise daha önce çekilenleri de yeniden çeker
+  SITE_KONUM     1 ise satış parselleri yerine zr_site_konum tablosundaki site noktaları işlenir:
+                 her nokta için TKGM'den parsel (ada/parsel, sınır çizgisi) ve bina/BB çekilir; satış
+                 verisindeki (tkgm_satis) parsellerden sınırın içinde kalanlar tkgm_parsel'e yazılır,
+                 ada/parsel zr_site_parsel_elle'ye siteyle birlikte eklenir (09.12.2026 — Balçova'da
+                 siteler ilanlardan TKGM parseline bağlanamıyordu; Meltem site konumlarını haritadan verdi).
 """
 import os
 import sys
@@ -45,6 +50,7 @@ ILCELER = [int(x) for x in os.environ.get("TKGM_ILCE_IDS", "541").split(",") if 
 MIN_SATIS = int(os.environ.get("MIN_SATIS", "5") or 5)
 GUNLUK_LIMIT = int(os.environ.get("GUNLUK_LIMIT", "200") or 200)
 YENILE = os.environ.get("YENILE", "") in ("1", "true", "evet")
+SITE_KONUM = os.environ.get("SITE_KONUM", "") in ("1", "true", "evet")
 BEKLE = 1.5
 ORNEK_YAZ = 2   # ilk birkaç yanıtı loga yaz (alan adlarını görmek için)
 
@@ -162,6 +168,102 @@ def cekilmis(supa):
         bas += 1000
 
 
+def cokgen(j):
+    """Parsel yanıtındaki sınır: [(boylam, enlem), ...] halkaları (Polygon / MultiPolygon)."""
+    if isinstance(j, list) and j:
+        j = j[0]
+    if isinstance(j, dict) and j.get("type") == "FeatureCollection" and j.get("features"):
+        j = j["features"][0]
+    g = j.get("geometry") if isinstance(j, dict) else None
+    if not isinstance(g, dict):
+        return []
+    if g.get("type") == "Polygon":
+        return [g["coordinates"][0]]
+    if g.get("type") == "MultiPolygon":
+        return [p[0] for p in g["coordinates"]]
+    return []
+
+
+def icinde(lo, la, halka):
+    ic = False
+    n = len(halka)
+    for i in range(n):
+        x1, y1 = halka[i][0], halka[i][1]
+        x2, y2 = halka[(i + 1) % n][0], halka[(i + 1) % n][1]
+        if (y1 > la) != (y2 > la) and lo < (x2 - x1) * (la - y1) / ((y2 - y1) or 1e-12) + x1:
+            ic = not ic
+    return ic
+
+
+def satis_noktalari(supa, ilce):
+    out, bas = {}, 0
+    while True:
+        r = (supa.table("tkgm_satis").select("parsel_id,enlem,boylam")
+             .eq("ilce_tkgm", ilce).eq("analiz_tip", 4).range(bas, bas + 999).execute())
+        for s in r.data:
+            if s["enlem"] is not None:
+                out[str(s["parsel_id"])] = (float(s["enlem"]), float(s["boylam"]))
+        if len(r.data) < 1000:
+            return out
+        bas += 1000
+
+
+def site_konum():
+    supa = get_supabase()
+    r = supa.table("zr_site_konum").select("*").is_("cekildi", "null").execute()
+    satirlar = r.data
+    print(f"site noktası: {len(satirlar)} işlenecek", flush=True)
+    noktalar = {}
+    for k in satirlar[:GUNLUK_LIMIT]:
+        ilce = int(k["ilce_tkgm"])
+        if ilce not in noktalar:
+            noktalar[ilce] = satis_noktalari(supa, ilce)
+        guncel = {"cekildi": datetime.now(timezone.utc).isoformat(), "hata": None}
+        try:
+            jp = getir(f"{API}/parsel/{k['enlem']}/{k['boylam']}/")
+            pr = ozellikler(jp)
+            mah = anahtar(pr, "mahalleid", "mahalleref")
+            ada = anahtar(pr, "adano", "ada")
+            par = anahtar(pr, "parselno", "parsel")
+            if not (mah and ada and par):
+                raise RuntimeError("mahalle/ada/parsel bulunamadı")
+            jb = getir(f"{API}/parsel/blok/{mah}/{ada}/{par}")
+            liste = binalar(jb)
+            toplam, mulk, irt = bb_ozet(liste)
+            halkalar = cokgen(jp)
+            if halkalar:
+                pidler = [pid for pid, (la, lo) in noktalar[ilce].items()
+                          if any(icinde(lo, la, h) for h in halkalar)]
+            else:   # yanıtta sınır yoksa: noktaya 40 m'den yakın satış parseli
+                pidler = [pid for pid, (la, lo) in noktalar[ilce].items()
+                          if ((la - float(k["enlem"])) * 111000) ** 2 + ((lo - float(k["boylam"])) * 87240) ** 2 <= 1600]
+            guncel.update({"ada": str(ada), "parsel": str(par), "mahalle": anahtar(pr, "mahallead", "mahalle"),
+                           "bina_sayisi": len(liste), "bb_adet": toplam, "satis_parsel": pidler})
+            for pid in pidler:
+                la, lo = noktalar[ilce][pid]
+                supa.table("tkgm_parsel").upsert({
+                    "parsel_id": pid, "ilce_tkgm": ilce, "enlem": la, "boylam": lo,
+                    "cekildi": guncel["cekildi"], "hata": None, "ham_parsel": jp, "ham_blok": jb,
+                    "mahalle": guncel["mahalle"], "nitelik": anahtar(pr, "nitelik", "zeminnitelik"),
+                    "arsa_m2": alan_oku(anahtar(pr, "alan")), "mahalle_id": int(mah), "ada": str(ada),
+                    "parsel": str(par), "bina_sayisi": len(liste), "bb_adet": toplam,
+                    "kat_mulkiyet_bb": mulk, "kat_irtifak_bb": irt}).execute()
+            supa.table("zr_site_parsel_elle").upsert({
+                "ilce_id": k["ilce_id"], "ada_parsel": f"{ada}/{par}", "site": k["site"],
+                "not_": "site konumundan (zr_site_konum)"}).execute()
+            print(f"  {k['site']} · {ada}/{par}: {len(liste)} bina, {toplam} BB, satış parseli {len(pidler)}"
+                  f"{'' if halkalar else ' (sınır yok, yakınlıkla)'}", flush=True)
+        except Sinir as e:
+            print(f"⏸ TKGM sınırı: {e}. Yarın tekrar çalıştır.", flush=True)
+            break
+        except Exception as e:  # noqa: BLE001
+            guncel["hata"] = str(e)[:300]
+            print(f"  ! {k['site']}: {guncel['hata']}", flush=True)
+        supa.table("zr_site_konum").update(guncel).eq("id", k["id"]).execute()
+        time.sleep(BEKLE)
+    print("✅ Bitti", flush=True)
+
+
 def main():
     supa = get_supabase()
     sayac = ornek = 0
@@ -221,4 +323,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    site_konum() if SITE_KONUM else main()
