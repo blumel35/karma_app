@@ -3,7 +3,7 @@ name: Revy · İlan Koordinatları
 # 01.12.2026 — İzmir konut ilanlarını koordinatlarıyla izmir_ilan_koordinat
 # tablosuna yazar (tools/revy_koordinat_job.py). Şimdilik yalnızca elle
 # çalıştırılır; ilk test Balçova (488).
-# 09.12.2026 — her sabah günlük hafif güncelleme (GUNLUK=1): Bornova, Balçova, Karşıyaka aktif ilanları
+# 09.12.2026 — her sabah günlük hafif güncelleme (GUNLUK=1): Bornova, Balçova, Karşıyaka, Buca aktif ilanları
 # tazelenir, kalkanlar işaretlenir, yatırım tarama önbelleği yenilenir. Yeni ilçe eklenince listeye yaz.
 on:
   schedule:
@@ -64,7 +64,7 @@ jobs:
           TOML
       - name: Koordinatları oku ve yaz
         env:
-          ILCE_IDS: ${{ github.event.inputs.ilce_ids || '493,488,503' }}
+          ILCE_IDS: ${{ github.event.inputs.ilce_ids || '493,488,503,494' }}
           GUNLUK: ${{ github.event_name == 'schedule' && '1' || github.event.inputs.gunluk }}
           SEKMELER: ${{ github.event.inputs.sekmeler }}
           ARSIV_AY: ${{ github.event.inputs.arsiv_ay }}
