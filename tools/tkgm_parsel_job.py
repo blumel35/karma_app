@@ -61,7 +61,13 @@ class Sinir(Exception):
 
 def getir(url):
     for deneme in range(3):
-        r = requests.get(url, headers=HEADERS, timeout=60)
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=60)
+        except requests.exceptions.RequestException as e:   # TKGM zaman zaman bağlantı vermiyor
+            if deneme == 2:
+                raise RuntimeError(f"bağlantı: {str(e)[:120]}")
+            time.sleep(20 * (deneme + 1))
+            continue
         if r.status_code == 200:
             try:
                 return r.json()
@@ -114,6 +120,17 @@ def binalar(j):
             if r:
                 return r
     return []
+
+
+def alan_oku(v):
+    """TKGM alanı "16.613,66" ya da "18,181.15" yazabiliyor; son ayraç ondalıktır."""
+    t = "".join(c for c in str(v or "") if c.isdigit() or c in ".,")
+    if not t:
+        return None
+    i = max(t.rfind("."), t.rfind(","))
+    if i >= 0 and len(t) - i - 1 <= 2:
+        return float(t[:i].replace(".", "").replace(",", "") + "." + t[i + 1:])
+    return float(t.replace(".", "").replace(",", ""))
 
 
 def bb_ozet(liste):
@@ -210,8 +227,8 @@ def satis_noktalari(supa, ilce):
 
 def site_konum():
     supa = get_supabase()
-    r = supa.table("zr_site_konum").select("*").is_("cekildi", "null").execute()
-    satirlar = r.data
+    r = supa.table("zr_site_konum").select("*").execute()
+    satirlar = [x for x in r.data if not x.get("cekildi") or x.get("hata")]   # hatalılar yeniden denenir
     print(f"site noktası: {len(satirlar)} işlenecek", flush=True)
     noktalar = {}
     for k in satirlar[:GUNLUK_LIMIT]:
@@ -220,25 +237,47 @@ def site_konum():
             noktalar[ilce] = satis_noktalari(supa, ilce)
         guncel = {"cekildi": datetime.now(timezone.utc).isoformat(), "hata": None}
         try:
-            jp = getir(f"{API}/parsel/{k['enlem']}/{k['boylam']}/")
+            jp = kaydir = None
+            # Haritadaki işaret çoğu zaman yola ya da parsel aralığına düşer: bulunamazsa çevresinde 15–30 m dene
+            # (TKGM günlük sorgu sınırı yüzünden en fazla 9 deneme)
+            for dy, dx in [(0, 0), (15, 0), (-15, 0), (0, 15), (0, -15), (30, 0), (-30, 0), (0, 30), (0, -30)]:
+                la0 = float(k["enlem"]) + dy / 111000
+                lo0 = float(k["boylam"]) + dx / 87240
+                try:
+                    jp = getir(f"{API}/parsel/{la0:.7f}/{lo0:.7f}/")
+                    kaydir = (dy, dx)
+                    break
+                except RuntimeError as e:
+                    if "404" not in str(e):
+                        raise
+                    time.sleep(BEKLE)
+            if jp is None:
+                raise RuntimeError("işaretin 30 m çevresinde parsel bulunamadı")
             pr = ozellikler(jp)
             mah = anahtar(pr, "mahalleid", "mahalleref")
             ada = anahtar(pr, "adano", "ada")
             par = anahtar(pr, "parselno", "parsel")
             if not (mah and ada and par):
                 raise RuntimeError("mahalle/ada/parsel bulunamadı")
-            jb = getir(f"{API}/parsel/blok/{mah}/{ada}/{par}")
-            liste = binalar(jb)
+            try:
+                jb = getir(f"{API}/parsel/blok/{mah}/{ada}/{par}")
+            except RuntimeError as e:   # "Detay Bulunamadı": parsel var, bina listesi yok
+                if "404" not in str(e):
+                    raise
+                jb = None
+            liste = binalar(jb) if jb else []
             toplam, mulk, irt = bb_ozet(liste)
             halkalar = cokgen(jp)
-            if halkalar:
-                pidler = [pid for pid, (la, lo) in noktalar[ilce].items()
-                          if any(icinde(lo, la, h) for h in halkalar)]
-            else:   # yanıtta sınır yoksa: noktaya 40 m'den yakın satış parseli
-                pidler = [pid for pid, (la, lo) in noktalar[ilce].items()
-                          if ((la - float(k["enlem"])) * 111000) ** 2 + ((lo - float(k["boylam"])) * 87240) ** 2 <= 1600]
+            # GeoJSON [boylam, enlem]; ters gelirse çevir
+            halkalar = [[(p[1], p[0]) if abs(p[0] - float(k["enlem"])) < 1 else (p[0], p[1]) for p in h] for h in halkalar]
+            pidler = [pid for pid, (la, lo) in noktalar[ilce].items()
+                      if any(icinde(lo, la, h) for h in halkalar)] if halkalar else []
+            if not pidler:   # sınır yoksa ya da içinde satış noktası yoksa: işarete 40 m içindeki EN YAKIN tek satış parseli
+                yakin = sorted((((la - float(k["enlem"])) * 111000) ** 2 + ((lo - float(k["boylam"])) * 87240) ** 2, pid)
+                               for pid, (la, lo) in noktalar[ilce].items())
+                pidler = [yakin[0][1]] if yakin and yakin[0][0] <= 1600 else []
             guncel.update({"ada": str(ada), "parsel": str(par), "mahalle": anahtar(pr, "mahallead", "mahalle"),
-                           "bina_sayisi": len(liste), "bb_adet": toplam, "satis_parsel": pidler})
+                           "bina_sayisi": len(liste), "bb_adet": toplam if jb else None, "satis_parsel": pidler})
             for pid in pidler:
                 la, lo = noktalar[ilce][pid]
                 supa.table("tkgm_parsel").upsert({
@@ -251,8 +290,8 @@ def site_konum():
             supa.table("zr_site_parsel_elle").upsert({
                 "ilce_id": k["ilce_id"], "ada_parsel": f"{ada}/{par}", "site": k["site"],
                 "not_": "site konumundan (zr_site_konum)"}).execute()
-            print(f"  {k['site']} · {ada}/{par}: {len(liste)} bina, {toplam} BB, satış parseli {len(pidler)}"
-                  f"{'' if halkalar else ' (sınır yok, yakınlıkla)'}", flush=True)
+            print(f"  {k['site']} · {ada}/{par}: {len(liste)} bina, {toplam if jb else '?'} BB, satış parseli {len(pidler)}"
+                  f"{'' if kaydir == (0, 0) else f' (işaretten {kaydir} m kaydırarak)'}", flush=True)
         except Sinir as e:
             print(f"⏸ TKGM sınırı: {e}. Yarın tekrar çalıştır.", flush=True)
             break
@@ -297,6 +336,7 @@ def main():
                     par = anahtar(pr, "parselno", "parsel")
                     satir["mahalle"] = anahtar(pr, "mahallead", "mahalle")
                     satir["nitelik"] = anahtar(pr, "nitelik", "zeminnitelik")
+                    satir["arsa_m2"] = alan_oku(anahtar(pr, "alan"))
                 satir.update({"mahalle_id": int(mah) if mah else None, "ada": str(ada) if ada else None,
                               "parsel": str(par) if par else None})
                 if not (mah and ada and par):
