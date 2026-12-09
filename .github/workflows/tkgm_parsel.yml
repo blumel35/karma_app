@@ -23,6 +23,10 @@ on:
         description: '1 = daha önce çekilenleri de yenile'
         required: false
         default: ''
+      site_konum:
+        description: '1 = satış parselleri yerine site konumlarını işle (zr_site_konum)'
+        required: false
+        default: ''
 
 jobs:
   parsel:
@@ -54,6 +58,7 @@ jobs:
           MIN_SATIS: ${{ github.event.inputs.min_satis }}
           GUNLUK_LIMIT: ${{ github.event.inputs.gunluk_limit }}
           YENILE: ${{ github.event.inputs.yenile }}
+          SITE_KONUM: ${{ github.event.inputs.site_konum }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: python tools/tkgm_parsel_job.py
