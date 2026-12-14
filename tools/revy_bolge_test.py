@@ -152,6 +152,28 @@ def oku(session, headers, mahalle_id, arsiv):
     return out
 
 
+def merkez_ara(session, headers):
+    """Merkez ilan mahalle listesinde yoksa (ör. arşivin sayfa sınırının dışında kaldıysa)
+    ilan numarasıyla doğrudan ara: önce aktif, sonra arşiv. (14.12.2026)"""
+    nd = re.sub(r"\D", "", MERKEZ)
+    for arsiv in (False, True):
+        params = {"export": "0", "save": "false", "keyword": MERKEZ}
+        params.update({"tab": "archive", "advertisement_status": "suspended", "area": "all"} if arsiv else {"area": "all"})
+        try:
+            r = session.get(f"{REVY}/app/portfoy/ilanlar/ajax", params=params, headers=headers, timeout=60)
+            veri = (r.json() or {}).get("data") or []
+        except Exception as e:  # noqa: BLE001
+            print(f"  ! merkez arama hatası: {e}", flush=True)
+            continue
+        for o in veri:
+            if isinstance(o, dict) and re.sub(r"\D", "", str(o.get("advertisement_number") or "")) == nd:
+                print(f"  🔎 Merkez ilan numarayla bulundu ({'arşiv' if arsiv else 'aktif'})", flush=True)
+                return satir(o, "arsiv" if arsiv else "aktif")
+        bekle()
+    print("  ! Merkez ilan numarayla da bulunamadı", flush=True)
+    return None
+
+
 def mesafe(a1, b1, a2, b2):
     r = 6371000
     p1, p2 = math.radians(a1), math.radians(a2)
@@ -234,7 +256,7 @@ def ozet(rows):
     print(f"   merkez: yaş bandı {m['yas_bant']} · kat tipi {m['kat_tip']} ({m['kat']} / {m['toplam_kat']})", flush=True)
 
     SEVIYE = [
-        ("aynı oda", ()),
+        ("aynı oda" if m["oda"] else "tüm odalar (oda bilinmiyor)", ()),
         ("+ yaş bandı", ("yas_bant",)),
         ("+ kat tipi", ("yas_bant", "kat_tip")),
     ]
@@ -243,8 +265,8 @@ def ozet(rows):
     # Asansör ileride daraltılmış emsallerin detay sayfalarından okunacak.
 
     def grup(islem, alanlar):
-        return [x for x in yakin if x["islem"] == islem and x["oda"] == m["oda"]
-                and all(x[a] == m[a] for a in alanlar)]
+        return [x for x in yakin if x["islem"] == islem and (m["oda"] is None or x["oda"] == m["oda"])
+                and all(m[a] == "?" or x[a] == m[a] for a in alanlar)]
 
     secilen = {}
     for baslik, islem, asgari in (("SATILIK", "sale", 5), ("KİRALIK", "rent", 5)):
@@ -256,7 +278,7 @@ def ozet(rows):
                 continue
             b = sorted(x["birim"] for x in g)
             q = statistics.quantiles(b, n=4) if len(b) >= 4 else [b[0], statistics.median(b), b[-1]]
-            fark = f" · merkez {100*(m['fiyat']/m['m2']/statistics.median(b)-1):+.0f}%" if islem == "sale" else ""
+            fark = f" · merkez {100*(m['fiyat']/m['m2']/statistics.median(b)-1):+.0f}%" if islem == "sale" and m.get("fiyat") and m.get("m2") else ""
             print(f"   {ad:<28} {len(g):>3} ilan · medyan {statistics.median(b):>8,.0f} · çeyrek {q[0]:,.0f}–{q[-1]:,.0f}{fark}", flush=True)
             if len(g) >= asgari:
                 secilen[islem] = (ad, g)
@@ -267,13 +289,16 @@ def ozet(rows):
         ad, g = secilen["sale"]
         b = sorted(x["birim"] for x in g)
         med = statistics.median(b)
-        sira = sum(1 for v in b if v < m["fiyat"] / m["m2"]) / len(b)
-        print(f"\n📊 SONUÇ · {ad}: emsal medyanı {med:,.0f} TL/m² · merkez {100*(m['fiyat']/m['m2']/med-1):+.0f}% · "
-              f"emsallerin %{100*sira:.0f}'inden pahalı", flush=True)
-    if "rent" in secilen and m["islem"] == "sale":
+        if m.get("fiyat") and m.get("m2"):
+            sira = sum(1 for v in b if v < m["fiyat"] / m["m2"]) / len(b)
+            print(f"\n📊 SONUÇ · {ad}: emsal medyanı {med:,.0f} TL/m² · merkez {100*(m['fiyat']/m['m2']/med-1):+.0f}% · "
+                  f"emsallerin %{100*sira:.0f}'inden pahalı", flush=True)
+        else:
+            print(f"\n📊 SONUÇ · {ad}: emsal medyanı {med:,.0f} TL/m² (merkezin fiyatı/m²'si verilmedi)", flush=True)
+    if "rent" in secilen and m["islem"] == "sale" and m.get("m2"):
         ad, g = secilen["rent"]
         kira = statistics.median([x["birim"] for x in g]) * m["m2"]
-        print(f"💰 Tahmini kira ≈ {kira:,.0f} TL/ay ({ad}, {len(g)} emsal) · amortisman ≈ {m['fiyat']/(kira*12):.1f} yıl", flush=True)
+        print(f"💰 Tahmini kira ≈ {kira:,.0f} TL/ay ({ad}, {len(g)} emsal) · " + (f"amortisman ≈ {m['fiyat']/(kira*12):.1f} yıl" if m.get("fiyat") else ""), flush=True)
 
     with open("bolge_emsal.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=list(yakin[0].keys()) if yakin else ["bos"])
@@ -348,6 +373,10 @@ def main():
     for x in rows:
         tekil[x["revy_id"]] = x
     rows = list(tekil.values())
+    if MERKEZ and not any(MERKEZ in str(x["ilan_no"]) or MERKEZ in str(x["url"]) for x in rows):
+        mx = merkez_ara(session, headers)
+        if mx:
+            rows.append(mx)
     koord = sum(1 for x in rows if x["enlem"] is not None)
     print(f"\n✅ {len(rows)} ilan okundu · koordinatlı {koord} · site adı dolu {sum(1 for x in rows if x['site_adi'])}", flush=True)
     if rows:
