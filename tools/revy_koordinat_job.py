@@ -240,7 +240,8 @@ def gunluk_ilce(session, headers, supa, ilce):
         print(f"  ! ilçe {ilce}: okuma tam değil (tamam={tamam}, 10.000 sınırı={sinir}) — kalkan ilan işaretlenmedi", flush=True)
     for fn, args in (("zr_yatirim_doldur", {"p_ilce": int(ilce), "p_islem": "S"}),
                      ("zr_yatirim_doldur", {"p_ilce": int(ilce), "p_islem": "K"}),
-                     ("zr_yatirim_aykiri", {"p_ilce": int(ilce)})):
+                     ("zr_yatirim_aykiri", {"p_ilce": int(ilce)}),
+                     ("zr_konum_ilce_doldur", {"p_ilce": int(ilce)})):   # 15.12.2026 konum endeksi: ilçe medyanı
         try:
             n = supa.rpc(fn, args).execute().data
             print(f"  ilçe {ilce} · {fn}{'(' + args.get('p_islem', '') + ')' if 'p_islem' in args else ''}: {n}", flush=True)
