@@ -270,6 +270,12 @@ def main():
             t, k = sekme_oku(session, headers, supa, ilce, sekme)
             genel[0] += t
             genel[1] += k
+        # 15.12.2026: tam okumadan sonra da konum endeksi ilçe medyanı (daire + villa) yenilensin (yeni ilçe ilk gün kullanılabilsin)
+        try:
+            n = supa.rpc("zr_konum_ilce_doldur", {"p_ilce": int(ilce)}).execute().data
+            print(f"  ilçe {ilce} · zr_konum_ilce_doldur: {n}", flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ! ilçe {ilce} · zr_konum_ilce_doldur: {str(e)[:200]}", flush=True)
     dk = (time.time() - bas) / 60
     print(f"\n✅ Bitti · {genel[0]} ilan yazıldı · koordinatlı {genel[1]} · {dk:.1f} dk", flush=True)
 
