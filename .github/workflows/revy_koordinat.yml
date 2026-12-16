@@ -5,6 +5,7 @@ name: Revy · İlan Koordinatları
 # çalıştırılır; ilk test Balçova (488).
 # 09.12.2026 — her sabah günlük hafif güncelleme (GUNLUK=1): Bornova, Balçova, Karşıyaka, Buca aktif ilanları
 # tazelenir, kalkanlar işaretlenir, yatırım tarama önbelleği yenilenir. Yeni ilçe eklenince listeye yaz.
+# 16.12.2026 — Çiğli (496) eklendi.
 # 15.12.2026 — Güzelbahçe (500) eklendi (villa bölgesi; konum endeksi villa/daire ayrı).
 # 15.12.2026 — Konak (507) eklendi; her ilçe için konum endeksi ilçe medyanı (zr_konum_ilce_doldur) yenilenir.
 on:
@@ -66,7 +67,7 @@ jobs:
           TOML
       - name: Koordinatları oku ve yaz
         env:
-          ILCE_IDS: ${{ github.event.inputs.ilce_ids || '493,488,503,494,507,500' }}
+          ILCE_IDS: ${{ github.event.inputs.ilce_ids || '493,488,503,494,507,500,496' }}
           GUNLUK: ${{ github.event_name == 'schedule' && '1' || github.event.inputs.gunluk }}
           SEKMELER: ${{ github.event.inputs.sekmeler }}
           ARSIV_AY: ${{ github.event.inputs.arsiv_ay }}
