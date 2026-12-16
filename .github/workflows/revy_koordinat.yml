@@ -6,6 +6,7 @@ name: Revy · İlan Koordinatları
 # 09.12.2026 — her sabah günlük hafif güncelleme (GUNLUK=1): Bornova, Balçova, Karşıyaka, Buca aktif ilanları
 # tazelenir, kalkanlar işaretlenir, yatırım tarama önbelleği yenilenir. Yeni ilçe eklenince listeye yaz.
 # 16.12.2026 — Çiğli (496) eklendi.
+# 16.12.2026 — Bayraklı (490), Karabağlar (501), Gaziemir (499), Narlıdere (510) eklendi.
 # 15.12.2026 — Güzelbahçe (500) eklendi (villa bölgesi; konum endeksi villa/daire ayrı).
 # 15.12.2026 — Konak (507) eklendi; her ilçe için konum endeksi ilçe medyanı (zr_konum_ilce_doldur) yenilenir.
 on:
@@ -14,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       ilce_ids:
-        description: 'Revy ilçe id, virgülle (Balçova 488, Bornova 493, Buca 494, Çiğli 496, Güzelbahçe 500, Karşıyaka 503, Konak 507, Menemen 509, Torbalı 515, Urla 516 …)'
+        description: 'Revy ilçe id, virgülle (Balçova 488, Bayraklı 490, Bornova 493, Buca 494, Çiğli 496, Gaziemir 499, Güzelbahçe 500, Karabağlar 501, Karşıyaka 503, Konak 507, Menemen 509, Narlıdere 510, Torbalı 515, Urla 516 …)'
         required: false
         default: '488'
       sekmeler:
@@ -67,7 +68,7 @@ jobs:
           TOML
       - name: Koordinatları oku ve yaz
         env:
-          ILCE_IDS: ${{ github.event.inputs.ilce_ids || '493,488,503,494,507,500,496' }}
+          ILCE_IDS: ${{ github.event.inputs.ilce_ids || '493,488,503,494,507,500,496,490,501,499,510' }}
           GUNLUK: ${{ github.event_name == 'schedule' && '1' || github.event.inputs.gunluk }}
           SEKMELER: ${{ github.event.inputs.sekmeler }}
           ARSIV_AY: ${{ github.event.inputs.arsiv_ay }}
