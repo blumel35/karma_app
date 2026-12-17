@@ -241,7 +241,8 @@ def gunluk_ilce(session, headers, supa, ilce):
     for fn, args in (("zr_yatirim_doldur", {"p_ilce": int(ilce), "p_islem": "S"}),
                      ("zr_yatirim_doldur", {"p_ilce": int(ilce), "p_islem": "K"}),
                      ("zr_yatirim_aykiri", {"p_ilce": int(ilce)}),
-                     ("zr_konum_ilce_doldur", {"p_ilce": int(ilce)})):   # 15.12.2026 konum endeksi: ilçe medyanı
+                     ("zr_konum_ilce_doldur", {"p_ilce": int(ilce)}),   # 15.12.2026 konum endeksi: ilçe medyanı
+                     ("zr_karne_doldur", {"p_ilce": int(ilce)})):        # 17.12.2026 bölge karnesi (mahalle profili + trend)
         try:
             n = supa.rpc(fn, args).execute().data
             print(f"  ilçe {ilce} · {fn}{'(' + args.get('p_islem', '') + ')' if 'p_islem' in args else ''}: {n}", flush=True)
@@ -271,11 +272,13 @@ def main():
             genel[0] += t
             genel[1] += k
         # 15.12.2026: tam okumadan sonra da konum endeksi ilçe medyanı (daire + villa) yenilensin (yeni ilçe ilk gün kullanılabilsin)
-        try:
-            n = supa.rpc("zr_konum_ilce_doldur", {"p_ilce": int(ilce)}).execute().data
-            print(f"  ilçe {ilce} · zr_konum_ilce_doldur: {n}", flush=True)
-        except Exception as e:  # noqa: BLE001
-            print(f"  ! ilçe {ilce} · zr_konum_ilce_doldur: {str(e)[:200]}", flush=True)
+        # 17.12.2026: bölge karnesi de tam okumadan sonra hesaplansın
+        for fn in ("zr_konum_ilce_doldur", "zr_karne_doldur"):
+            try:
+                n = supa.rpc(fn, {"p_ilce": int(ilce)}).execute().data
+                print(f"  ilçe {ilce} · {fn}: {n}", flush=True)
+            except Exception as e:  # noqa: BLE001
+                print(f"  ! ilçe {ilce} · {fn}: {str(e)[:200]}", flush=True)
     dk = (time.time() - bas) / 60
     print(f"\n✅ Bitti · {genel[0]} ilan yazıldı · koordinatlı {genel[1]} · {dk:.1f} dk", flush=True)
 
