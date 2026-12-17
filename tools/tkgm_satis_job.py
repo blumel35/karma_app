@@ -65,13 +65,22 @@ def kayitlari_bul(j):
 def cek(ilce, yil):
     params = {"AnalizTip": ANALIZ_TIP, "Yil": yil, "IlceId": ilce}
     for deneme in range(3):
-        r = requests.get(URL, params=params, headers=HEADERS, timeout=90)
+        try:
+            r = requests.get(URL, params=params, headers=HEADERS, timeout=90)
+        except requests.RequestException as e:
+            # TKGM bazen yanıt vermiyor: işi düşürme, bekleyip yeniden dene
+            print(f"  ! bağlantı hatası (deneme {deneme + 1}) — {type(e).__name__}", flush=True)
+            r = None
+            time.sleep(30 * (deneme + 1))
+            continue
         if r.status_code == 200:
             try:
                 return kayitlari_bul(r.json()), r
             except ValueError:
                 print(f"  ! JSON değil: {r.text[:200]!r}", flush=True)
                 return [], r
+        if r.status_code == 400 and "Ending Year" in r.text:
+            return [], r
         print(f"  ! HTTP {r.status_code} (deneme {deneme + 1}) — {r.text[:150]!r}", flush=True)
         time.sleep(15 * (deneme + 1))
     return [], r
@@ -84,6 +93,9 @@ def main():
         for yil in YILLAR:
             kay, r = cek(ilce, yil)
             if not kay:
+                if r is not None and r.status_code == 400 and "Ending Year" in r.text:
+                    print(f"ilçe {ilce} · {yil}: TKGM bu yılı henüz yayımlamadı", flush=True)
+                    continue
                 print(f"ilçe {ilce} · {yil}: kayıt yok (HTTP {getattr(r, 'status_code', '?')})", flush=True)
                 if r is not None and r.status_code == 200:
                     print(f"  yanıtın başı: {r.text[:300]!r}", flush=True)
