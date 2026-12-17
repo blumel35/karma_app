@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tkgm_ilce_ids:
-        description: 'TKGM ilçe id (Bornova 541, Balçova 537, Karşıyaka 550, Konak 554)'
+        description: 'TKGM ilçe id. Balçova 537, Bayraklı 6140, Bornova 541, Buca 542, Çiğli 544, Gaziemir 547, Güzelbahçe 548, Karabağlar 6141, Karşıyaka 550, Kemalpaşa 551, Konak 554, Menderes 555, Menemen 556, Narlıdere 557, Torbalı 562, Urla 563'
         required: false
         default: '541'
       min_satis:
