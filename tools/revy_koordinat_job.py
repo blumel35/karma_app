@@ -46,6 +46,8 @@ REVY = "https://revy.com.tr"
 ILCE_IDS = [x.strip() for x in os.environ.get("ILCE_IDS", "488").split(",") if x.strip()]
 SEKMELER = [x.strip() for x in os.environ.get("SEKMELER", "aktif,arsiv").split(",") if x.strip()]
 ARSIV_AY = int(os.environ.get("ARSIV_AY", "12") or 12)
+# 17.12.2026: arşivin en yeni N ayını atla (12 aylık okuması olan ilçeye yalnızca 13–24. ayları eklemek için ARSIV_AY=24, ARSIV_ATLA_AY=12)
+ARSIV_ATLA_AY = int(os.environ.get("ARSIV_ATLA_AY", "0") or 0)
 MAX_SAYFA = int(os.environ.get("MAX_SAYFA", "1500") or 1500)
 ARSIV_DILIM = int(os.environ.get("ARSIV_DILIM", "30") or 0)
 GUNLUK = os.environ.get("GUNLUK", "") in ("1", "true", "evet")
@@ -145,13 +147,16 @@ def sekme_oku(session, headers, supa, ilce_id, sekme):
         bugun = datetime.now()
         temel.update({"tab": "archive", "advertisement_status": "suspended"})
         bas = bugun - timedelta(days=30 * ARSIV_AY)
+        son = bugun - timedelta(days=30 * ARSIV_ATLA_AY) if ARSIV_ATLA_AY > 0 else bugun
+        if ARSIV_ATLA_AY > 0:
+            print(f"  ilçe {ilce_id} · arşiv yalnızca {bas:%d.%m.%Y} – {son:%d.%m.%Y} (en yeni {ARSIV_ATLA_AY} ay atlandı)", flush=True)
         if ARSIV_DILIM <= 0:
             parcalar = [(dict(temel, advertisement_first_date=bas.strftime("%Y-%m-%d"),
-                              advertisement_last_date=bugun.strftime("%Y-%m-%d")), None)]
+                              advertisement_last_date=son.strftime("%Y-%m-%d")), None)]
         else:
             parcalar, d = [], bas
-            while d <= bugun:
-                e = min(d + timedelta(days=ARSIV_DILIM - 1), bugun)
+            while d <= son:
+                e = min(d + timedelta(days=ARSIV_DILIM - 1), son)
                 parcalar += arsiv_dilimleri(session, headers, temel, d, e)
                 d = e + timedelta(days=1)
             print(f"  ilçe {ilce_id} · arşiv: {len(parcalar)} dilim · toplam ~{sum(n or 0 for _, n in parcalar)} ilan", flush=True)
