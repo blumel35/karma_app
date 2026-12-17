@@ -226,6 +226,57 @@ def sayfa_oku(session, headers, supa, ilce_id, sekme, params):
     return toplam, koordli
 
 
+SEMT_YONTEM = {}   # ilk çalışan istek biçimi hatırlanır
+
+
+def semt_oku(session, headers, supa, ilce):
+    """17.12.2026: Revy'nin semt → mahalle listesi (filtredeki /towns/levels). İlçe başına tek istek; zr_mahalle_semt'e yazılır."""
+    ilce = int(ilce)
+    url = f"{REVY}/towns/levels"
+    denemeler = [
+        ("get", {"district_id": ilce}), ("get", {"district_id[]": ilce}), ("get", {"districts[]": ilce}),
+        ("get", {"district_ids[]": ilce}), ("post", {"district_id": [ilce]}), ("post", {"districts": [ilce]}),
+        ("post", {"district_ids": [ilce]}), ("post", {"district_id": ilce}),
+    ]
+    if SEMT_YONTEM.get("y"):
+        y = SEMT_YONTEM["y"]
+        denemeler = [(y[0], {k: (ilce if not isinstance(v, list) else [ilce]) for k, v in y[1].items()})]
+    veri = None
+    for yontem, arg in denemeler:
+        try:
+            if yontem == "get":
+                r = session.get(url, params=arg, headers=headers, timeout=60)
+            else:
+                r = session.post(url, json=arg, headers=dict(headers, **{"Content-Type": "application/json"}), timeout=60)
+            j = r.json() if r.status_code == 200 else None
+        except Exception:  # noqa: BLE001
+            j = None
+        if isinstance(j, dict):
+            j = j.get("data")
+        if isinstance(j, list) and j and all(str(t.get("district_id")) == str(ilce) for t in j if isinstance(t, dict)):
+            veri = j
+            SEMT_YONTEM["y"] = (yontem, arg)
+            break
+        bekle()
+    if not veri:
+        print(f"  ! ilçe {ilce} · semt listesi alınamadı (towns/levels biçimi tanınmadı)", flush=True)
+        return 0
+    satirlar = []
+    for t in veri:
+        for m in (t.get("neighborhoods") or []):
+            satirlar.append({
+                "ilce_id": ilce, "semt_id": t.get("id"), "semt": metin(t.get("name")),
+                "mahalle_id": m.get("id"), "mahalle": metin(m.get("name")),
+                "enlem": sayi(m.get("latitude")), "boylam": sayi(m.get("longitude")),
+                "kuzey": sayi(m.get("north")), "guney": sayi(m.get("south")),
+                "dogu": sayi(m.get("east")), "bati": sayi(m.get("west")),
+            })
+    if satirlar:
+        supa.table("zr_mahalle_semt").upsert(satirlar, on_conflict="mahalle_id").execute()
+    print(f"  ilçe {ilce} · semt listesi: {len(veri)} semt, {len(satirlar)} mahalle ({SEMT_YONTEM['y'][0]})", flush=True)
+    return len(satirlar)
+
+
 def gunluk_ilce(session, headers, supa, ilce):
     """Aktif ilanları tazeler, görünmeyenleri kalkmış sayar, yatırım önbelleğini yeniler."""
     basla = datetime.now(timezone.utc).isoformat()
@@ -238,6 +289,10 @@ def gunluk_ilce(session, headers, supa, ilce):
         print(f"  ilçe {ilce} · yayından kalkan: {len(r.data or [])}", flush=True)
     else:
         print(f"  ! ilçe {ilce}: okuma tam değil (tamam={tamam}, 10.000 sınırı={sinir}) — kalkan ilan işaretlenmedi", flush=True)
+    try:
+        semt_oku(session, headers, supa, ilce)
+    except Exception as e:  # noqa: BLE001
+        print(f"  ! ilçe {ilce} · semt listesi: {str(e)[:200]}", flush=True)
     for fn, args in (("zr_yatirim_doldur", {"p_ilce": int(ilce), "p_islem": "S"}),
                      ("zr_yatirim_doldur", {"p_ilce": int(ilce), "p_islem": "K"}),
                      ("zr_yatirim_aykiri", {"p_ilce": int(ilce)}),
@@ -272,7 +327,11 @@ def main():
             genel[0] += t
             genel[1] += k
         # 15.12.2026: tam okumadan sonra da konum endeksi ilçe medyanı (daire + villa) yenilensin (yeni ilçe ilk gün kullanılabilsin)
-        # 17.12.2026: bölge karnesi de tam okumadan sonra hesaplansın
+        # 17.12.2026: bölge karnesi de tam okumadan sonra hesaplansın (önce semt listesi)
+        try:
+            semt_oku(session, headers, supa, ilce)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ! ilçe {ilce} · semt listesi: {str(e)[:200]}", flush=True)
         for fn in ("zr_konum_ilce_doldur", "zr_karne_doldur"):
             try:
                 n = supa.rpc(fn, {"p_ilce": int(ilce)}).execute().data
